@@ -1,0 +1,51 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.20.2' apply false
+    id 'net.fabricmc.fabric-loom-remap' version '1.20.2' apply false
+    id 'net.neoforged.moddev' version '2.0.151' apply false
+    id 'net.neoforged.moddev.legacyforge' version '2.0.151' apply false
+}
+
+allprojects {
+    group = mod_group
+    version = mod_version
+
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+}
+
+repositories {
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+
+ext.mapMods = [
+    'fabric-1.20.1': ['maven.modrinth:xaeros-world-map:rjV8OOdS', 'maven.modrinth:xaeros-minimap:PTqhBV8t', 'maven.modrinth:journeymap:fLEJ8Paf'],
+    'forge-1.20.1': ['maven.modrinth:xaeros-world-map:KtEupJvB', 'maven.modrinth:xaeros-minimap:dB6E0CY9', 'maven.modrinth:journeymap:qzSNw4XG'],
+    'fabric-1.21.1': ['maven.modrinth:xaeros-world-map:XIR7GzC3', 'maven.modrinth:xaeros-minimap:W4dcLcUs', 'maven.modrinth:journeymap:HU2zWdvh'],
+    'neoforge-1.21.1': ['maven.modrinth:xaeros-world-map:SnQ4SoDe', 'maven.modrinth:xaeros-minimap:irjR7dHk', 'maven.modrinth:journeymap:qolm27Hq'],
+    'fabric-26.2': ['maven.modrinth:xaeros-world-map:o0qOn8Bp', 'maven.modrinth:xaeros-minimap:Tumn1en6', 'maven.modrinth:journeymap:y8iq0Nus'],
+    'neoforge-26.2': ['maven.modrinth:xaeros-world-map:h8GAZyEz', 'maven.modrinth:xaeros-minimap:xfTybkyb', 'maven.modrinth:journeymap:H6CziRPd']
+]
+
+ext.mapLibraries = mapMods.collectEntries { name, notations ->
+    if (findProject(":${name}") == null) {
+        return [name, []]
+    }
+    def folder = file(".gradle/map-apis/${name}")
+    def marker = new File(folder, notations.join('_').replaceAll('[^A-Za-z0-9]', '_') + '.done')
+    if (!marker.exists()) {
+        folder.mkdirs()
+        notations.each { notation ->
+            def jar = configurations.detachedConfiguration(dependencies.create(notation) { transitive = false }).singleFile
+            zipTree(jar).matching {
+                include 'META-INF/jars/*api*.jar', 'META-INF/jarjar/*api*.jar', 'META-INF/jars/xaerolib*.jar', 'META-INF/jarjar/xaerolib*.jar'
+            }.files.each { new File(folder, it.name).bytes = it.bytes }
+        }
+        marker.text = ''
+    }
+    [name, folder.listFiles().findAll { it.name.endsWith('.jar') }]
+}

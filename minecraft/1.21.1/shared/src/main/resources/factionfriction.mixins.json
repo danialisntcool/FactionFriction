@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.danialisntcool.factionfriction.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "refmap": "factionfriction.refmap.json",
+  "mixins": ["ServerPlayerGameModeMixin", "BlockItemMixin", "ItemStackMixin", "LevelMixin", "PistonBaseBlockMixin", "FlowingFluidMixin", "FireBlockMixin", "EnderManTakeMixin", "EnderManLeaveMixin", "ServerPlayerMixin", "PlayerMixin", "EntityMixin", "DispenserBlockMixin", "ArmorStandMixin", "ExplosionMixin", "FarmBlockMixin"],
+  "client": ["client.PlayerTabOverlayMixin", "client.AbstractClientPlayerMixin", "client.MinecraftMixin", "client.EntityGlowMixin", "client.KeyMappingMixin", "client.FontMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

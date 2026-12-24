@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "me.danialisntcool.factionfriction.mixin.compat",
+  "plugin": "me.danialisntcool.factionfriction.mixin.InstalledMods",
+  "compatibilityLevel": "JAVA_${java}",
+  "mixins": [],
+  "client": ["XaeroMapRegistryMixin", "XaeroMinimapRegistryMixin", "XaeroGuiMapMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

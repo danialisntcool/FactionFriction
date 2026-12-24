@@ -1,0 +1,213 @@
+def game = project.ext.game
+def loader = project.ext.loader
+
+sourceSets {
+    smoke {
+        java.srcDirs = [rootProject.file('smoke/common'), rootProject.file("smoke/${game}"), rootProject.file("smoke/${loader}/java")]
+        if (game != '26.2') {
+            java.srcDir rootProject.file('smoke/legacy')
+        }
+        resources.srcDirs = [rootProject.file("smoke/${loader}/resources")]
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+
+def heap = '-Xmx1536m'
+def diagnosis = ['-Dorg.lwjgl.util.Debug=true', '-Dorg.lwjgl.util.DebugLoader=true', '-XX:ErrorFile=' + rootProject.file('.gradle/client-crash.log').path.replace('\\', '/')]
+def serverFolder = layout.buildDirectory.dir('smoke/server').get().asFile
+def clientFolder = layout.buildDirectory.dir('smoke/client').get().asFile
+def clientArguments = ['--quickPlaySingleplayer', 'smoke', '--width', '1280', '--height', '720']
+
+if (loader == 'fabric') {
+    loom.runs {
+        server {
+            source sourceSets.smoke
+            runDir = project.relativePath(serverFolder)
+            vmArgs '-Xmx1g', '-Dff.smoke.server=true'
+        }
+        client {
+            source sourceSets.smoke
+            runDir = project.relativePath(clientFolder)
+            vmArgs([heap, '-Dff.smoke.client=true'] + diagnosis)
+            programArgs clientArguments
+        }
+    }
+} else {
+    def modding = extensions.findByName('neoForge') ?: extensions.findByName('legacyForge')
+    modding.mods {
+        ffsmoke { sourceSet sourceSets.smoke }
+    }
+    modding.runs {
+        server {
+            server()
+            gameDirectory = serverFolder
+            jvmArguments.addAll('-Xmx1g', '-Dff.smoke.server=true')
+            programArgument '--nogui'
+        }
+        client {
+            client()
+            gameDirectory = clientFolder
+            jvmArguments.addAll([heap, '-Dff.smoke.client=true'] + diagnosis)
+            programArguments.addAll(clientArguments)
+        }
+    }
+}
+
+tasks.register('smokeFolders') {
+    doLast {
+        [serverFolder, clientFolder].each { it.mkdirs() }
+        new File(serverFolder, 'server.properties').text = '''level-name=smoke
+level-type=minecraft\\:flat
+online-mode=false
+server-port=25599
+spawn-protection=0
+view-distance=4
+simulation-distance=4
+'''
+        new File(clientFolder, 'options.txt').text = '''onboardAccessibility:false
+skipMultiplayerWarning:true
+joinedFirstServer:true
+tutorialStep:none
+guiScale:2
+renderDistance:5
+simulationDistance:5
+maxFps:60
+pauseOnLostFocus:false
+soundCategory_master:0.0
+narrator:0
+'''
+    }
+}
+tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn 'smokeFolders' }
+
+if (providers.gradleProperty('compat').present) {
+    def companions = [
+        'neoforge-1.21.1': ['create:UjX6dr61', 'sable:vmXpTRHT', 'create-aeronautics:demX2roU', 'superb-warfare:izD7dnxq',
+                            'kotlin-for-forge:9ZlVvei8', 'curios:8lywiRts', 'geckolib:k7D9pAsm', 'bluemap:8iJcPOHJ',
+                            'goety:YNBv1t4g', 'patchouli:BIogJv2D'],
+        'fabric-1.21.1': ['switchy:Jtm28EKg'],
+        'fabric-1.20.1': ['switchy:LtiOTgYV']
+    ][project.name] ?: []
+    def mods = companions.collect { "maven.modrinth:${it}" } + rootProject.ext.mapMods[project.name]
+    if (loader == 'fabric') {
+        configurations { clientMods { transitive = false } }
+        dependencies { mods.each { clientMods it } }
+        def install = tasks.register('installMods', Sync) {
+            from configurations.clientMods
+            into new File(clientFolder, 'mods')
+        }
+        tasks.named('runClient') { dependsOn install }
+    } else {
+        def configuration = loader == 'neoforge' ? 'runtimeOnly' : 'modRuntimeOnly'
+        dependencies {
+            mods.each { add(configuration, it) { transitive = false } }
+        }
+    }
+}
+
+tasks.register('smokeJar', Jar) {
+    from sourceSets.smoke.output
+    archiveBaseName = 'ffsmoke'
+    archiveClassifier = 'named'
+    destinationDirectory = layout.buildDirectory.dir('smoke/jars')
+}
+
+def prodFolder = layout.buildDirectory.dir('smoke/prod').get().asFile
+
+def seedFolder = loader == 'fabric' ? new File(prodFolder.parentFile, 'seed') : prodFolder
+
+tasks.register('prodFolder') {
+    doLast {
+        seedFolder.mkdirs()
+        new File(seedFolder, 'server.properties').text = new File(serverFolder, 'server.properties').text
+        def vanilla = new File(gradle.gradleUserHomeDir, "caches/fabric-loom/${game}/minecraft-client.jar")
+        if (game == '26.2' && vanilla.exists()) {
+            def textures = new File(seedFolder, 'bluemap/minecraft-client-26.2.jar')
+            textures.parentFile.mkdirs()
+            textures.bytes = vanilla.bytes
+        }
+    }
+    dependsOn 'smokeFolders'
+}
+
+if (loader == 'fabric') {
+    def obfuscated = game != '26.2'
+    def loomTask = { name -> loom.class.classLoader.loadClass("net.fabricmc.loom.task.${name}") }
+    def smokeMod = tasks.named('smokeJar')
+    if (obfuscated) {
+        smokeMod = tasks.register('remapSmokeJar', loomTask('RemapJarTask')) {
+            inputFile = tasks.named('smokeJar').flatMap { it.archiveFile }
+            archiveBaseName = 'ffsmoke'
+            destinationDirectory = layout.buildDirectory.dir('smoke/jars')
+            classpath.from sourceSets.smoke.compileClasspath
+            addNestedDependencies = false
+        }
+    }
+    dependencies {
+        productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.property('fabric_api_' + game.replace('.', '_'))}"
+        if (providers.gradleProperty('compat').present) {
+            def companions = ['1.20.1': ['create-fabric:HAqwA6X1', 'switchy:LtiOTgYV'], '1.21.1': ['switchy:Jtm28EKg'], '26.2': ['bluemap:a0AceKdM']]
+            companions[game].each { add('productionRuntimeMods', "maven.modrinth:${it}") { transitive = false } }
+        }
+    }
+    tasks.register('prodServer', loomTask('prod.ServerProductionRunTask')) {
+        dependsOn 'prodFolder'
+        installerVersion = '1.0.1'
+        mods.from smokeMod
+        jvmArgs.addAll('-Xmx1g', '-Dff.smoke.server=true', '-Dff.smoke.seed=' + seedFolder.path)
+        runDir = prodFolder
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(project.ext.javaVersion) }
+    }
+} else {
+    def forge = loader == 'forge'
+    def release = forge ? forge_1_20_1 : project.property('neoforge_' + game.replace('.', '_'))
+    def group = forge ? 'net.minecraftforge:forge' : 'net.neoforged:neoforge'
+    def home = "libraries/${group.replace('.', '/').replace(':', '/')}"
+    def shipped = []
+    if (forge) {
+        configurations {
+            smokeApiElements
+            smokeRuntimeElements
+        }
+        shipped << obfuscation.reobfuscate(tasks.named('smokeJar'), sourceSets.smoke) {
+            archiveBaseName = 'ffsmoke'
+            archiveClassifier = 'srg'
+            destinationDirectory = layout.buildDirectory.dir('smoke/jars')
+        }
+    } else {
+        shipped << tasks.named('smokeJar')
+    }
+    configurations {
+        forgeInstaller { transitive = false }
+        prodCompanions { transitive = false }
+    }
+    dependencies {
+        forgeInstaller "${group}:${release}:installer"
+        if (forge && providers.gradleProperty('compat').present) {
+            ['create:8amzvn9x', 'superb-warfare:81Iyv9ao', 'kotlin-for-forge:mgARHmaN', 'geckolib:l8N3pwg6', 'curios:IPQlZkz1',
+             'goety:3NvkKMC9', 'patchouli:94dtOLgZ', 'bluemap:aHbq9KFB'].each { prodCompanions "maven.modrinth:${it}" }
+        }
+    }
+    tasks.register('installProd', JavaExec) {
+        dependsOn 'prodFolder'
+        classpath = configurations.forgeInstaller
+        mainClass = 'net.minecraftforge.installer.SimpleInstaller'
+        args '--installServer', prodFolder.path
+        workingDir = layout.buildDirectory.dir('smoke').get().asFile
+        onlyIf { !new File(prodFolder, home).exists() }
+    }
+    tasks.register('prodMods', Sync) {
+        from tasks.named(forge ? 'reobfJar' : 'jar'), shipped, configurations.prodCompanions
+        into new File(prodFolder, 'mods')
+    }
+    tasks.register('prodServer', Exec) {
+        dependsOn 'installProd', 'prodMods'
+        workingDir = prodFolder
+        def java = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(project.ext.javaVersion) }
+        doFirst {
+            commandLine java.get().executablePath.asFile.path, '-Xmx1536m', '-Dff.smoke.server=true',
+                "@${home}/${release}/win_args.txt", 'nogui'
+        }
+    }
+}

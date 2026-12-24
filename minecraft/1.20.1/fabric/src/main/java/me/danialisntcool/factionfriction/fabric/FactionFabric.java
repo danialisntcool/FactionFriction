@@ -1,0 +1,91 @@
+package me.danialisntcool.factionfriction.fabric;
+
+import me.danialisntcool.factionfriction.FactionMod;
+import me.danialisntcool.factionfriction.ModContent;
+import me.danialisntcool.factionfriction.Platform;
+import me.danialisntcool.factionfriction.block.FlagBlockEntity;
+import me.danialisntcool.factionfriction.compat.Compat;
+import me.danialisntcool.factionfriction.mc.Mc;
+import me.danialisntcool.factionfriction.server.FactionCommands;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+
+import java.nio.file.Path;
+
+public final class FactionFabric implements ModInitializer, Platform {
+    private static Block block(String name) {
+        Block block = Registry.register(BuiltInRegistries.BLOCK, Mc.resource(name), ModContent.create(name, BlockBehaviour.Properties.of()));
+        Registry.register(BuiltInRegistries.ITEM, Mc.resource(name), new BlockItem(block, new Item.Properties()));
+        return block;
+    }
+
+    @Override
+    public void onInitialize() {
+        Platform.use(this);
+        Block flag = block(ModContent.FLAG);
+        Block camp = block(ModContent.CAMP);
+        Block table = block(ModContent.TABLE);
+        BlockEntityType<FlagBlockEntity> cloth = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, Mc.resource(ModContent.CLOTH),
+            BlockEntityType.Builder.of(FlagBlockEntity::new, flag).build(null));
+        ModContent.bind(() -> flag, () -> camp, () -> table, () -> cloth);
+        Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, Mc.resource("main"), CreativeModeTab.builder(CreativeModeTab.Row.TOP, 0)
+            .title(Component.translatable(ModContent.TAB_TITLE)).icon(() -> new ItemStack(flag)).displayItems((parameters, output) -> {
+                output.accept(table);
+                output.accept(flag);
+                output.accept(camp);
+            }).build());
+        ServerPlayNetworking.registerGlobalReceiver(Mc.resource("main"), (server, player, handler, buffer, sender) -> {
+            byte[] payload = buffer.readByteArray();
+            server.execute(() -> FactionMod.receive(player, payload));
+        });
+        ServerLifecycleEvents.SERVER_STARTED.register(FactionMod::start);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> FactionMod.stop());
+        ServerTickEvents.END_SERVER_TICK.register(server -> FactionMod.tick());
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> FactionMod.left(handler.player));
+        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> FactionCommands.register(dispatcher));
+        Compat.common();
+    }
+
+    @Override
+    public Path configFolder() {
+        return FabricLoader.getInstance().getConfigDir();
+    }
+
+    @Override
+    public boolean loaded(String mod) {
+        return FabricLoader.getInstance().isModLoaded(mod);
+    }
+
+    @Override
+    public boolean dedicatedServer() {
+        return FabricLoader.getInstance().getEnvironmentType() == EnvType.SERVER;
+    }
+
+    @Override
+    public boolean reaches(ServerPlayer player) {
+        return ServerPlayNetworking.canSend(player, Mc.resource("main"));
+    }
+
+    @Override
+    public void send(ServerPlayer player, byte[] payload) {
+        ServerPlayNetworking.send(player, Mc.resource("main"), PacketByteBufs.create().writeByteArray(payload));
+    }
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}_omni",
+  "version": "${mod_version}",
+  "name": "${mod_name} (${release_name})",
+  "description": "${mod_description}",
+  "authors": ["${mod_author}"],
+  "contact": {
+    "sources": "https://github.com/danialisntcool/FactionFriction"
+  },
+  "license": "All Rights Reserved",
+  "icon": "factionfriction.png",
+  "environment": "*",
+  "jars": [
+    { "file": "META-INF/jars/factionfriction-fabric-1.20.1.jar" },
+    { "file": "META-INF/jars/factionfriction-fabric-1.21.1.jar" },
+    { "file": "META-INF/jars/factionfriction-fabric-26.2.jar" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": ["1.20.1", "1.21.1", "26.2"],
+    "${mod_id}": "${mod_version}"
+  },
+  "custom": {
+    "modmenu": {
+      "badges": ["library"],
+      "parent": "${mod_id}"
+    }
+  }
+}

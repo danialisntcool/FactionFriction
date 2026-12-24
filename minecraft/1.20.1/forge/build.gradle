@@ -1,0 +1,35 @@
+plugins {
+    id 'net.neoforged.moddev.legacyforge'
+}
+
+ext {
+    game = '1.20.1'
+    loader = 'forge'
+    javaVersion = 17
+    modConfiguration = 'modCompileOnly'
+}
+apply from: rootProject.file('gradle/target.gradle')
+
+legacyForge {
+    enable {
+        forgeVersion = forge_1_20_1
+        disableRecompilation = true
+    }
+    mods {
+        factionfriction { sourceSet sourceSets.main }
+    }
+}
+
+mixin {
+    add sourceSets.main, 'factionfriction.refmap.json'
+    config 'factionfriction.mixins.json'
+    config 'factionfriction.compat.mixins.json'
+}
+
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+tasks.named('jar', Jar) {
+    manifest.attributes('MixinConfigs': 'factionfriction.mixins.json,factionfriction.compat.mixins.json')
+}

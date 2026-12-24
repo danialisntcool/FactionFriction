@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["PIF", "WWW", "L L"],
+  "key": {
+    "P": "minecraft:paper",
+    "I": "minecraft:ink_sac",
+    "F": "minecraft:feather",
+    "W": "#minecraft:planks",
+    "L": "#minecraft:logs"
+  },
+  "result": {"id": "factionfriction:faction_table"}
+}

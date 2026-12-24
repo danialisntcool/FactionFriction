@@ -1,0 +1,17 @@
+plugins {
+    id 'net.fabricmc.fabric-loom'
+}
+
+ext {
+    game = '26.2'
+    loader = 'fabric'
+    javaVersion = 25
+    modConfiguration = 'compileOnly'
+}
+apply from: rootProject.file('gradle/target.gradle')
+
+dependencies {
+    minecraft "com.mojang:minecraft:26.2"
+    implementation "net.fabricmc:fabric-loader:${fabric_loader}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_2}"
+}

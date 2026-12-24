@@ -1,0 +1,21 @@
+plugins {
+    id 'net.neoforged.moddev'
+}
+
+ext {
+    game = '1.21.1'
+    loader = 'neoforge'
+    javaVersion = 21
+    modConfiguration = 'compileOnly'
+}
+apply from: rootProject.file('gradle/target.gradle')
+
+neoForge {
+    enable {
+        version = neoforge_1_21_1
+        disableRecompilation = true
+    }
+    mods {
+        factionfriction { sourceSet sourceSets.main }
+    }
+}

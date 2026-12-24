@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "factionfriction:block/faction_table"
+    },
+    "facing=east": {
+      "model": "factionfriction:block/faction_table",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "factionfriction:block/faction_table",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "factionfriction:block/faction_table",
+      "y": 270
+    }
+  }
+}

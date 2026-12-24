@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "${mod_description}",
+  "authors": ["${mod_author}"],
+  "contact": {
+    "sources": "https://github.com/danialisntcool/FactionFriction"
+  },
+  "license": "All Rights Reserved",
+  "icon": "assets/factionfriction/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["me.danialisntcool.factionfriction.fabric.FactionFabric"],
+    "client": ["me.danialisntcool.factionfriction.fabric.FactionFabricClient"],
+    "journeymap": ["me.danialisntcool.factionfriction.compat.JourneyMapEntry"]
+  },
+  "mixins": ["factionfriction.mixins.json", "factionfriction.compat.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fabric-api": "*",
+    "minecraft": "${game}",
+    "java": ">=${java}"
+  }
+}

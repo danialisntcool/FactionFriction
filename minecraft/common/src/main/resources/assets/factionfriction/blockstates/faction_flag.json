@@ -1,0 +1,79 @@
+{
+  "variants": {
+    "facing=north,part=0": {
+      "model": "factionfriction:block/faction_flag"
+    },
+    "facing=north,part=1": {
+      "model": "factionfriction:block/flag_mast"
+    },
+    "facing=north,part=2": {
+      "model": "factionfriction:block/flag_mast"
+    },
+    "facing=north,part=3": {
+      "model": "factionfriction:block/flag_mast"
+    },
+    "facing=north,part=4": {
+      "model": "factionfriction:block/flag_top"
+    },
+    "facing=east,part=0": {
+      "model": "factionfriction:block/faction_flag",
+      "y": 90
+    },
+    "facing=east,part=1": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 90
+    },
+    "facing=east,part=2": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 90
+    },
+    "facing=east,part=3": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 90
+    },
+    "facing=east,part=4": {
+      "model": "factionfriction:block/flag_top",
+      "y": 90
+    },
+    "facing=south,part=0": {
+      "model": "factionfriction:block/faction_flag",
+      "y": 180
+    },
+    "facing=south,part=1": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 180
+    },
+    "facing=south,part=2": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 180
+    },
+    "facing=south,part=3": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 180
+    },
+    "facing=south,part=4": {
+      "model": "factionfriction:block/flag_top",
+      "y": 180
+    },
+    "facing=west,part=0": {
+      "model": "factionfriction:block/faction_flag",
+      "y": 270
+    },
+    "facing=west,part=1": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 270
+    },
+    "facing=west,part=2": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 270
+    },
+    "facing=west,part=3": {
+      "model": "factionfriction:block/flag_mast",
+      "y": 270
+    },
+    "facing=west,part=4": {
+      "model": "factionfriction:block/flag_top",
+      "y": 270
+    }
+  }
+}

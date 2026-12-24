@@ -1,0 +1,195 @@
+package me.danialisntcool.factionfriction.core.server;
+
+import me.danialisntcool.factionfriction.core.config.Option;
+import me.danialisntcool.factionfriction.core.config.Rules;
+import me.danialisntcool.factionfriction.core.model.Faction;
+import me.danialisntcool.factionfriction.core.net.ToClient.Tone;
+import me.danialisntcool.factionfriction.core.net.ToServer;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public final class FactionServer {
+    private static final int TICKS_PER_SECOND = 20;
+    private static final int GREETING_TICKS = 40;
+
+    public final ServerPort port;
+    public final Rules rules;
+    public final Realm realm;
+    public final Sync sync;
+    public final Membership membership;
+    public final Diplomacy diplomacy;
+    public final Territory territory;
+    public final Conflict conflict;
+    public final Protection protection;
+    public final Personas personas;
+    private final Map<UUID, Long> greeted = new HashMap<>();
+    private Set<UUID> activeFactions = new HashSet<>();
+
+    public FactionServer(ServerPort port, Rules rules, Realm realm) {
+        this.port = port;
+        this.rules = rules;
+        this.realm = realm;
+        this.sync = new Sync(this);
+        this.membership = new Membership(this);
+        this.diplomacy = new Diplomacy(this);
+        this.territory = new Territory(this);
+        this.conflict = new Conflict(this);
+        this.protection = new Protection(this);
+        this.personas = new Personas(realm);
+    }
+
+    public void start() {
+        realm.factions.values().forEach(territory::refreshForced);
+    }
+
+    public void joined(UUID account) {
+        Actor actor = port.actor(account);
+        if (actor == null) {
+            return;
+        }
+        Faction faction = realm.factionOf(actor.persona());
+        if (faction != null) {
+            var member = faction.members.get(actor.persona());
+            member.name = actor.name();
+            member.lastSeen = port.now();
+            realm.touch();
+            sync.markSelf(faction.id);
+        }
+        sync.welcome(actor);
+        sync.identity(actor);
+    }
+
+    public void left(Actor actor) {
+        greeted.remove(actor.account());
+        rested(actor.persona());
+    }
+
+    public void personaChanged(UUID account, UUID before) {
+        rested(before);
+        joined(account);
+    }
+
+    private void rested(UUID persona) {
+        Faction faction = realm.factionOf(persona);
+        if (faction != null) {
+            faction.members.get(persona).lastSeen = port.now();
+            realm.touch();
+            sync.markSelf(faction.id);
+        }
+    }
+
+    public void tick() {
+        if (port.ticks() % TICKS_PER_SECOND == 0) {
+            second();
+        }
+        sync.flush();
+    }
+
+    private void second() {
+        membership.expireInvites();
+        conflict.second();
+        var active = new HashSet<UUID>();
+        for (Actor actor : port.online()) {
+            UUID faction = realm.factionId(actor.persona());
+            if (faction != null && active.add(faction)) {
+                realm.faction(faction).activeSeconds++;
+                realm.touch();
+            }
+        }
+        if (!active.equals(activeFactions)) {
+            var changed = new HashSet<>(active);
+            changed.addAll(activeFactions);
+            activeFactions = active;
+            changed.stream().map(realm::faction).filter(java.util.Objects::nonNull).forEach(territory::refreshForced);
+        }
+    }
+
+    public boolean active(UUID faction) {
+        return activeFactions.contains(faction)
+            || port.online().stream().anyMatch(actor -> faction.equals(realm.factionId(actor.persona())));
+    }
+
+    public void handle(UUID account, ToServer message) {
+        Actor actor = port.actor(account);
+        if (actor == null) {
+            return;
+        }
+        if (message instanceof ToServer.Hello) {
+            Long last = greeted.put(account, port.ticks());
+            if (last == null || Math.abs(port.ticks() - last) >= GREETING_TICKS) {
+                joined(account);
+            }
+        } else if (message instanceof ToServer.Create it) {
+            membership.create(actor, it.name(), it.tag(), it.color(), it.flag());
+        } else if (message instanceof ToServer.Edit it) {
+            membership.edit(actor, it.name(), it.tag(), it.motto(), it.color(), it.flag());
+        } else if (message instanceof ToServer.Disband it) {
+            membership.disband(actor, it.confirmation());
+        } else if (message instanceof ToServer.Leave) {
+            membership.leave(actor);
+        } else if (message instanceof ToServer.Invite it) {
+            membership.invite(actor, it.player());
+        } else if (message instanceof ToServer.AnswerInvite it) {
+            membership.answer(actor, it.faction(), it.accept());
+        } else if (message instanceof ToServer.Kick it) {
+            membership.kick(actor, it.member());
+        } else if (message instanceof ToServer.AssignRank it) {
+            membership.assign(actor, it.member(), it.rank());
+        } else if (message instanceof ToServer.SaveRank it) {
+            membership.saveRank(actor, it);
+        } else if (message instanceof ToServer.DeleteRank it) {
+            membership.deleteRank(actor, it.rank());
+        } else if (message instanceof ToServer.Transfer it) {
+            membership.transfer(actor, it.member());
+        } else if (message instanceof ToServer.Land it) {
+            territory.change(actor, it.action(), it.world(), it.chunks());
+        } else if (message instanceof ToServer.Pact it) {
+            diplomacy.change(actor, it.faction(), it.action());
+        } else if (message instanceof ToServer.Declare it) {
+            conflict.declare(actor, it.camp(), it.target());
+        } else if (message instanceof ToServer.Surrender it) {
+            conflict.surrender(actor, it.siege());
+        } else if (message instanceof ToServer.SetRule it) {
+            setRule(actor, it.path(), it.value());
+        }
+    }
+
+    public boolean setRule(Actor actor, String path, String value) {
+        Option<?> option = rules.find(path);
+        if (!actor.operator()) {
+            return sync.deny(actor, "operator_only");
+        }
+        if (option == null || !option.accept(value)) {
+            return sync.deny(actor, "invalid_rule", path);
+        }
+        rulesChanged();
+        return true;
+    }
+
+    public void rulesChanged() {
+        port.rulesChanged();
+        sync.rules();
+        realm.factions.values().forEach(faction -> {
+            territory.refreshForced(faction);
+            sync.markSelf(faction.id);
+        });
+        sync.resendLand();
+    }
+
+    public void tell(Faction faction, String key, Tone tone, Object... args) {
+        for (Actor actor : port.online()) {
+            if (faction.id.equals(realm.factionId(actor.persona()))) {
+                sync.notice(actor.account(), key, tone, args);
+            }
+        }
+    }
+
+    public void tellEveryone(String key, Tone tone, Object... args) {
+        List.copyOf(port.online()).forEach(actor -> sync.notice(actor.account(), key, tone, args));
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["SWW", "SWW", "B  "],
+  "key": {
+    "S": {"item": "minecraft:stick"},
+    "W": {"tag": "minecraft:wool"},
+    "B": {"tag": "minecraft:stone_crafting_materials"}
+  },
+  "result": {"id": "factionfriction:faction_flag"}
+}

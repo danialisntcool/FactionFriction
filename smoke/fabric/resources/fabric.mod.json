@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "id": "ffsmoke", "version": "1", "environment": "*", "entrypoints": {"main": ["me.danialisntcool.factionfriction.smoke.FabricSmoke"], "client": ["me.danialisntcool.factionfriction.smoke.FabricClientSmoke"]}}

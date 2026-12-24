@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["WSW", "WSW", "ICI"],
+  "key": {
+    "W": {"tag": "minecraft:wool"},
+    "S": {"item": "minecraft:stick"},
+    "I": {"item": "minecraft:iron_ingot"},
+    "C": {"item": "minecraft:chest"}
+  },
+  "result": {"item": "factionfriction:siege_camp"}
+}
