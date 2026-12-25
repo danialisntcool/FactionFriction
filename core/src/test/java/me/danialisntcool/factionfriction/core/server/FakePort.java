@@ -20,6 +20,8 @@ final class FakePort implements ServerPort {
     final Map<UUID, List<ToClient>> inbox = new HashMap<>();
     final Set<ChunkRef> forced = new HashSet<>();
     final Set<Site> camps = new HashSet<>();
+    final Set<Site> tables = new HashSet<>();
+    final List<String> audit = new ArrayList<>();
     long ticks;
     long now = 1_000_000_000L;
     int wallet = Integer.MAX_VALUE;
@@ -79,4 +81,26 @@ final class FakePort implements ServerPort {
     }
 
     public void rulesChanged() {}
+
+    public boolean tableStands(Site site) { return tables.contains(site); }
+
+    public boolean toggleBypass(UUID account) {
+        Actor old = actors.get(account);
+        put(new Actor(account, old.persona(), old.name(), old.operator(), !old.bypass(), old.spectator(), old.chunk()));
+        return !old.bypass();
+    }
+
+    public void visit(UUID account, Site site) { move(actors.get(account), site.chunk().x(), site.chunk().z()); }
+
+    public void audit(String text) { audit.add(text); }
+
+    Site table(Actor actor) {
+        var site = new Site(WORLD, actor.chunk().x() * 16 + 8, 64, actor.chunk().z() * 16 + 8);
+        tables.add(site);
+        return site;
+    }
+
+    Actor operator(Actor actor) {
+        return put(new Actor(actor.account(), actor.persona(), actor.name(), true, actor.bypass(), actor.spectator(), actor.chunk()));
+    }
 }

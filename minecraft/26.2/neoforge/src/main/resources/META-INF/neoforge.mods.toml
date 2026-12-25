@@ -9,6 +9,9 @@ config = "factionfriction.mixins.json"
 [[mixins]]
 config = "factionfriction.compat.mixins.json"
 
+[[mixins]]
+config = "factionfriction.packets.mixins.json"
+
 [[mods]]
 modId = "${mod_id}"
 version = "${mod_version}"

@@ -6,9 +6,12 @@ import java.util.Arrays;
 
 final class Hooks {
     static void check(String mod, String target) {
-        if (!Platform.get().loaded(mod)) {
-            return;
+        if (Platform.get().loaded(mod)) {
+            merged(target);
         }
+    }
+
+    private static void merged(String target) {
         boolean merged = false;
         try {
             Class<?> type = Class.forName(target, true, Hooks.class.getClassLoader());
@@ -39,6 +42,7 @@ final class Hooks {
     }
 
     static void client() {
+        merged(Ask.receiver());
         check("xaeroworldmap", "xaero.map.highlight.HighlighterRegistry");
         check("xaeroworldmap", "xaero.map.gui.GuiMap");
         check("xaerominimap", "xaero.common.minimap.highlight.HighlighterRegistry");

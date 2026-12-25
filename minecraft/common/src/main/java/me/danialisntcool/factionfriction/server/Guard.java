@@ -22,6 +22,7 @@ import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
@@ -31,7 +32,12 @@ public final class Guard {
     private static final int OWNER_DEPTH = 6;
     private static final long NOTICE_MILLIS = 1500;
     private static final java.util.Map<UUID, Long> warned = new java.util.HashMap<>();
-    private static Entity acting;
+    private static final int NESTING = 64;
+    private static final Entity[] actors = new Entity[NESTING];
+    private static final BlockEntity[] machines = new BlockEntity[NESTING];
+    private static final BlockPos[] vetted = new BlockPos[NESTING];
+    private static final ThreadLocal<ServerPlayer> arriving = new ThreadLocal<>();
+    private static int depth;
 
     private static FactionServer core() {
         return FactionMod.server();
@@ -87,8 +93,175 @@ public final class Guard {
         return ship != null ? ship : core().protection.allows(actor, chunk(level, pos), need);
     }
 
-    public static void acting(Entity entity) {
-        acting = entity;
+    public static void enter(Entity actor, BlockEntity machine, BlockPos allowed) {
+        if (depth < NESTING) {
+            actors[depth] = actor;
+            machines[depth] = machine;
+            vetted[depth] = allowed;
+        }
+        depth++;
+    }
+
+    public static void leave(Object who) {
+        int frame = Math.min(depth, NESTING) - 1;
+        while (frame >= 0 && actors[frame] != who && machines[frame] != who) {
+            frame--;
+        }
+        if (depth > NESTING) {
+            depth--;
+        } else if (frame >= 0) {
+            drop(frame);
+        }
+    }
+
+    private static void drop(int frame) {
+        while (depth > frame) {
+            if (--depth < NESTING) {
+                actors[depth] = null;
+                machines[depth] = null;
+                vetted[depth] = null;
+            }
+        }
+    }
+
+    public static Runnable as(ServerPlayer sender, Runnable work) {
+        return () -> {
+            enter(sender, null, null);
+            try {
+                work.run();
+            } finally {
+                leave(sender);
+            }
+        };
+    }
+
+    public static void packet(ServerPlayer sender) {
+        arriving.set(sender);
+        if (!elsewhere(sender.level())) {
+            enter(sender, null, null);
+        }
+    }
+
+    public static void packetDone(ServerPlayer sender) {
+        arriving.remove();
+        if (!elsewhere(sender.level())) {
+            leave(sender);
+        }
+    }
+
+    public static Runnable attributed(Runnable work) {
+        ServerPlayer sender = arriving.get();
+        return sender == null ? work : as(sender, work);
+    }
+
+    public static void resetActions() {
+        drop(0);
+    }
+
+    private static boolean elsewhere(Level level) {
+        return idle(level) || !((ServerLevel) level).getServer().isSameThread();
+    }
+
+    private static boolean vetted(BlockPos pos) {
+        return current() >= 0 && pos.equals(vetted[current()]);
+    }
+
+    public static boolean refusesBreaking(Player player, Level level, BlockPos pos) {
+        return !elsewhere(level) && !vetted(pos) && (stronghold(level, pos, level.getBlockState(pos)) || stopsBuilding(player, level, pos));
+    }
+
+    public static boolean refusesBuilding(Entity actor, Level level, BlockPos pos) {
+        if (elsewhere(level)) {
+            return false;
+        }
+        return actor instanceof Player player ? stopsBuilding(player, level, pos)
+            : actor != null && core().rules.guardBlocks.get() && !allows(actor, level, pos, Permission.BUILD);
+    }
+
+    public static boolean contested(Level level, BlockPos pos) {
+        return !elsewhere(level) && stronghold(level, pos, level.getBlockState(pos));
+    }
+
+    public static boolean refusesUsing(Player player, Level level, BlockPos pos) {
+        return !elsewhere(level) && player instanceof ServerPlayer actor && stopsUsing(actor, level, pos);
+    }
+
+    public static boolean refusesGriefing(Entity mob) {
+        return mob instanceof net.minecraft.world.entity.monster.Enemy && !elsewhere(mob.level()) && core().rules.guardGriefing.get()
+            && core().protection.claimed(chunk(mob.level(), mob.blockPosition()));
+    }
+
+    private static int current() {
+        return Math.min(depth, NESTING) - 1;
+    }
+
+    private static boolean stronghold(Level level, BlockPos pos, BlockState state) {
+        return state.is(ModContent.camp()) || state.is(ModContent.table()) && core().territory.tableOwner(site(level, pos)) != null;
+    }
+
+    public static boolean stopsChange(Level level, BlockPos pos, BlockState next) {
+        if (depth == 0 || elsewhere(level) || core().realm.factions.isEmpty() || vetted(pos)) {
+            return false;
+        }
+        BlockState old = level.getBlockState(pos);
+        if (old.getBlock() == next.getBlock()) {
+            return false;
+        }
+        if (stronghold(level, pos, old)) {
+            return true;
+        }
+        int now = current();
+        Entity actor = actors[now];
+        if (actor == null) {
+            return machines[now] != null && !machine(level, machines[now].getBlockPos(), pos);
+        }
+        ServerPlayer player = responsible(actor);
+        if (player != null) {
+            boolean stopped = core().rules.guardBlocks.get() && !decide(level, pos, player, Permission.BUILD);
+            if (stopped && player == actor) {
+                warn(player, "protected");
+            }
+            return stopped;
+        }
+        var machine = Compat.machineOwner(actor);
+        if (machine != null) {
+            return core().rules.guardBlocks.get() && core().protection.foreign(machine.orElse(null), chunk(level, pos));
+        }
+        return (actor instanceof net.minecraft.world.entity.projectile.Projectile || actor instanceof net.minecraft.world.entity.monster.Enemy)
+            && core().rules.guardGriefing.get() && core().protection.claimed(chunk(level, pos));
+    }
+
+    public static boolean stopsSpawning(Level level, Entity entity) {
+        if (depth == 0 || elsewhere(level) || !(actors[current()] instanceof ServerPlayer player) || !core().rules.guardBlocks.get() || !placeable(entity)
+            || decide(level, entity.blockPosition(), player, Permission.BUILD)) {
+            return false;
+        }
+        warn(player, "protected");
+        return true;
+    }
+
+    public static boolean allows(Entity actor, Level level, BlockPos pos, Permission need) {
+        if (idle(level)) {
+            return true;
+        }
+        ServerPlayer player = responsible(actor);
+        return player == null || decide(level, pos, player, need);
+    }
+
+    public static boolean stopsFighting(Entity attacker, Entity victim) {
+        if (idle(victim.level())) {
+            return false;
+        }
+        ServerPlayer shooter = responsible(attacker);
+        if (shooter == null || shooter == victim) {
+            return false;
+        }
+        if (victim instanceof ServerPlayer target) {
+            return FactionMod.bridge().present(shooter) && FactionMod.bridge().present(target)
+                && !core().protection.mayHurt(FactionMod.bridge().describe(shooter), FactionMod.bridge().describe(target));
+        }
+        return core().rules.guardEntities.get() && sheltered(victim) && responsible(victim) != shooter
+            && !decide(victim.level(), victim.blockPosition(), shooter, Permission.BUILD);
     }
 
     public static boolean machine(Level level, BlockPos from, BlockPos to) {
@@ -111,8 +284,12 @@ public final class Guard {
         if (idle(level)) {
             return false;
         }
-        if (level.getBlockState(pos).is(ModContent.camp()) && FactionMod.bridge().present(player)) {
+        BlockState state = level.getBlockState(pos);
+        if (state.is(ModContent.camp()) && FactionMod.bridge().present(player)) {
             return !core().conflict.campBroken(FactionMod.bridge().describe(player), site(level, pos));
+        }
+        if (stronghold(level, pos, state)) {
+            return !FactionMod.bridge().present(player) || core().wars.guardsTable(FactionMod.bridge().describe(player), site(level, pos));
         }
         return stopsBuilding(player, level, pos);
     }
@@ -149,6 +326,11 @@ public final class Guard {
         return !(entity instanceof net.minecraft.world.entity.monster.Enemy) && !(entity instanceof Player)
             && !(entity instanceof net.minecraft.world.entity.projectile.Projectile)
             && !(entity instanceof net.minecraft.world.entity.item.ItemEntity) && !Compat.combatant(entity);
+    }
+
+    private static boolean placeable(Entity entity) {
+        return entity instanceof net.minecraft.world.entity.decoration.ArmorStand
+            || !(entity instanceof LivingEntity) && entity.isPickable() && sheltered(entity);
     }
 
     public static boolean stopsTouching(Player player, Entity target, boolean attack) {
@@ -219,15 +401,18 @@ public final class Guard {
         }
         ServerPlayer player = found != null ? found : responsible(source);
         boolean guarded = core().rules.guardExplosions.get();
-        blocks.removeIf(pos -> level.getBlockState(pos).is(ModContent.camp()) || guarded && !decide(level, pos, player, Permission.BUILD));
+        blocks.removeIf(pos -> stronghold(level, pos, level.getBlockState(pos)) || guarded && !decide(level, pos, player, Permission.BUILD));
     }
 
     public static boolean stopsDestroying(Level level, BlockPos pos, Entity breaking) {
-        Entity breaker = breaking != null ? breaking : acting;
-        if (idle(level) || breaker == null) {
+        if (elsewhere(level)) {
             return false;
         }
-        if (level.getBlockState(pos).is(ModContent.camp())) {
+        Entity breaker = breaking != null ? breaking : depth == 0 ? null : actors[current()];
+        if (breaker == null || vetted(pos)) {
+            return false;
+        }
+        if (stronghold(level, pos, level.getBlockState(pos))) {
             return true;
         }
         ServerPlayer player = responsible(breaker);

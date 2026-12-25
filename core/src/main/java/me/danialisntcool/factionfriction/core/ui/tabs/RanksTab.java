@@ -8,6 +8,7 @@ import me.danialisntcool.factionfriction.core.net.ToServer;
 import me.danialisntcool.factionfriction.core.ui.ColorPicker;
 import me.danialisntcool.factionfriction.core.ui.Field;
 import me.danialisntcool.factionfriction.core.ui.Icons;
+import me.danialisntcool.factionfriction.core.ui.Look;
 import me.danialisntcool.factionfriction.core.ui.Pane;
 import me.danialisntcool.factionfriction.core.ui.Rect;
 import me.danialisntcool.factionfriction.core.ui.Ui;
@@ -52,28 +53,27 @@ public final class RanksTab implements Pane {
                 load(current);
             }
         }
-        ui.text(ui.t("ranks.title"), body.x(), body.y() + 1, body.w() - 40, ui.look.heading);
-        Rect area = body.below(18);
-        int side = Math.min(120, area.w() * 2 / 5);
-        list(ui, area.left(side));
-        details(ui, area.after(side + 10));
+        int side = Math.min(128, body.w() * 2 / 5);
+        list(ui, body.left(side));
+        details(ui, body.after(side + Look.GAP));
     }
 
     private void list(Ui ui, Rect area) {
         var ranks = state.self().ranks();
         boolean may = state.can(Permission.EDIT_RANKS);
         long custom = ranks.stream().filter(rank -> rank.kind() == Rank.Kind.CUSTOM).count();
-        Rect list = area.inset(0, 0, 0, 22);
+        ui.look.section(ui, area, ui.t("ranks.title"), ranks.size() + "");
+        Rect list = area.inset(1, Look.HEADER + 1, 1, 26);
         int offset = ui.scrollArea("ranks", list, ranks.size() * ROW);
         ui.clip(list);
         for (int i = 0; i < ranks.size(); i++) {
             var rank = ranks.get(i);
-            Rect row = new Rect(list.x(), list.y() + i * ROW - offset, list.w() - 6, ROW);
+            Rect row = new Rect(list.x(), list.y() + i * ROW - offset, Ui.across(list, ranks.size() * ROW), ROW);
             boolean active = !creating && rank.id().equals(chosen);
             ui.look.row(ui, row, ui.hover(row), active);
-            ui.g.fill(row.x() + 4, row.y() + 6, 5, 5, 0xFF000000 | rank.color());
+            ui.g.fill(row.x() + 7, row.y() + 6, 5, 5, 0xFF000000 | rank.color());
             boolean locked = !rank.kind().editable();
-            ui.text(rank.name(), row.x() + 13, row.y() + 5, row.w() - (locked ? 28 : 16), active ? ui.look.heading : ui.look.text);
+            ui.text(state.rankName(rank.name()), row.x() + 17, row.y() + 5, row.w() - (locked ? 34 : 21), active ? ui.look.heading : ui.look.text);
             if (locked) {
                 Icons.draw(ui.g, "lock", row.right() - 13, row.y() + 4, ui.look.muted);
                 ui.tip(row, ui.t("ranks.locked"));
@@ -84,7 +84,7 @@ public final class RanksTab implements Pane {
             }
         }
         ui.unclip();
-        if (ui.button("ranks:new", area.base(18), ui.t("ranks.new"), Ui.Tone.PLAIN, may && custom < state.rules.customRanks.get())) {
+        if (ui.button("ranks:new", ui.look.bar(ui, area, 26), ui.t("ranks.new"), Ui.Tone.PLAIN, may && custom < state.rules.customRanks.get())) {
             creating = true;
             name.set("");
             color = Rank.Kind.CUSTOM.color;
@@ -93,9 +93,10 @@ public final class RanksTab implements Pane {
         }
     }
 
-    private void details(Ui ui, Rect area) {
+    private void details(Ui ui, Rect panel) {
         Rank own = state.rank();
         Rank.Kind kind = creating ? Rank.Kind.CUSTOM : loaded.kind();
+        Rect area = ui.look.section(ui, panel, creating ? ui.t("ranks.new") : state.rankName(loaded.name()), kind.editable() ? "" : ui.t("ranks.locked_short"));
         boolean editable = kind.editable() && state.can(Permission.EDIT_RANKS) && own != null && (creating || loaded.weight() < own.weight);
         ui.field("rank:name", new Rect(area.x(), area.y(), area.w() - 22, 18), name, ui.t("ranks.name"), editable);
         Rect swatch = new Rect(area.right() - 18, area.y(), 18, 18);
@@ -114,8 +115,8 @@ public final class RanksTab implements Pane {
             y += 19;
         }
         Permission[] all = Permission.values();
-        Rect list = new Rect(area.x(), y, area.w(), area.bottom() - y - (kind.editable() ? 22 : 0));
-        int columns = area.w() >= 220 ? 2 : 1;
+        Rect list = new Rect(area.x(), y, area.w(), area.bottom() - y - (kind.editable() ? 25 : 0));
+        int columns = area.w() >= 200 ? 2 : 1;
         int rows = (all.length + columns - 1) / columns;
         int offset = ui.scrollArea("permissions", list, rows * 15);
         ui.clip(list);
@@ -133,8 +134,9 @@ public final class RanksTab implements Pane {
         }
         boolean changed = creating || !name.get().equals(loaded.name()) || color != loaded.color() || weight != loaded.weight()
             || permissions != loaded.permissions();
-        Rect actions = area.base(18);
-        if (ui.button("rank:save", actions.column(0, 2, 4), ui.t(creating ? "ranks.create" : "action.save"), Ui.Tone.PRIMARY,
+        Rect actions = ui.look.bar(ui, panel, 26);
+        boolean single = !creating && !kind.removable();
+        if (ui.button("rank:save", single ? actions.end(actions.w() / 2) : actions.column(0, 2, 4), ui.t(creating ? "ranks.create" : "action.save"), Ui.Tone.PRIMARY,
             editable && changed && !name.get().isBlank())) {
             state.send(new ToServer.SaveRank(creating ? null : loaded.id(), name.get(), color, weight, permissions));
             creating = false;

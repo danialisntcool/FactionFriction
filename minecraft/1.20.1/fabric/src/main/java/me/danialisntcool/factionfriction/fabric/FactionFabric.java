@@ -62,6 +62,7 @@ public final class FactionFabric implements ModInitializer, Platform {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> FactionMod.left(handler.player));
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> FactionCommands.register(dispatcher));
         Compat.common();
+        ClaimEvents.register();
     }
 
     @Override

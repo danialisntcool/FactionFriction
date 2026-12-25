@@ -14,5 +14,9 @@ public final class Quads {
             .normal(pose.normal(), nx, ny, nz).endVertex();
     }
 
+    public static void glow(VertexConsumer out, PoseStack.Pose pose, float x, float y, float z, int argb) {
+        out.vertex(pose.pose(), x, y, z).color(argb >> 16 & 255, argb >> 8 & 255, argb & 255, argb >>> 24).endVertex();
+    }
+
     private Quads() {}
 }

@@ -19,7 +19,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 public final class FakeClient implements ClientPort {
-    private static final JsonObject LANG = language();
+    private static final JsonObject LANG = texts();
     public static final Set<String> MISSING = Collections.synchronizedSet(new TreeSet<>());
 
     public final Map<String, BufferedImage> textures = new HashMap<>();
@@ -33,7 +33,7 @@ public final class FakeClient implements ClientPort {
         this.account = account;
     }
 
-    private static JsonObject language() {
+    private static JsonObject texts() {
         try {
             return JsonParser.parseString(Files.readString(Path.of(System.getProperty("ff.lang")))).getAsJsonObject();
         } catch (IOException missing) {
@@ -54,6 +54,11 @@ public final class FakeClient implements ClientPort {
             return key;
         }
         return String.format(entry.getAsString(), args);
+    }
+
+    @Override
+    public String language() {
+        return Path.of(System.getProperty("ff.lang")).getFileName().toString().replace(".json", "");
     }
 
     @Override
@@ -153,4 +158,7 @@ public final class FakeClient implements ClientPort {
 
     @Override
     public void announce(String text, int color) {}
+
+    @Override
+    public void chime(me.danialisntcool.factionfriction.core.net.ToClient.Tone tone) {}
 }

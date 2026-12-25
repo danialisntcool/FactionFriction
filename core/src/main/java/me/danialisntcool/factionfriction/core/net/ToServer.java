@@ -1,7 +1,9 @@
 package me.danialisntcool.factionfriction.core.net;
 
 import me.danialisntcool.factionfriction.core.model.ChunkRef;
+import me.danialisntcool.factionfriction.core.model.Letter;
 import me.danialisntcool.factionfriction.core.model.Site;
+import me.danialisntcool.factionfriction.core.war.War;
 
 import java.util.List;
 import java.util.UUID;
@@ -12,7 +14,14 @@ public interface ToServer {
 
     enum LandAction { CLAIM, UNCLAIM, FORCE, UNFORCE }
 
-    enum PactAction { OFFER, ACCEPT, DECLINE, WITHDRAW, END }
+    enum AllyAction { OFFER, ACCEPT, DECLINE, WITHDRAW, END }
+
+    enum WarAction { WITHDRAW, CALL_ALLIES, OFFER_PEACE, WITHDRAW_PEACE, SURRENDER, STOP_HELPING }
+
+    enum AdminAction {
+        APPROVE_WAR, DENY_WAR, END_WAR, END_SIEGE, INSPECT, RENAME, RETAG, SET_FOUNDER, KICK, BONUS_LAND, SHIELD, CLEAR_LAND, DISBAND,
+        VISIT, BROADCAST, BYPASS
+    }
 
     void write(Wire.Out out);
 
@@ -20,8 +29,8 @@ public interface ToServer {
         public void write(Wire.Out out) { out.var(protocol); }
     }
 
-    record Create(String name, String tag, int color, byte[] flag) implements ToServer {
-        public void write(Wire.Out out) { out.text(name).text(tag).int32(color).blob(flag); }
+    record Create(Site table, String name, String tag, int color, byte[] flag) implements ToServer {
+        public void write(Wire.Out out) { out.site(table).text(name).text(tag).int32(color).blob(flag); }
     }
 
     record Edit(String name, String tag, String motto, int color, byte[] flag) implements ToServer {
@@ -68,16 +77,46 @@ public interface ToServer {
         public void write(Wire.Out out) { out.choice(action).text(world).list(chunks, Wire.Out::int64); }
     }
 
-    record Pact(UUID faction, PactAction action) implements ToServer {
+    record Alliance(UUID faction, AllyAction action) implements ToServer {
         public void write(Wire.Out out) { out.id(faction).choice(action); }
     }
 
-    record Declare(Site camp, ChunkRef target) implements ToServer {
-        public void write(Wire.Out out) { out.site(camp).chunk(target); }
+    record DeclareWar(UUID faction, String reason) implements ToServer {
+        public void write(Wire.Out out) { out.id(faction).text(reason); }
     }
 
-    record Surrender(UUID siege) implements ToServer {
-        public void write(Wire.Out out) { out.id(siege); }
+    record WarOrder(UUID war, WarAction action) implements ToServer {
+        public void write(Wire.Out out) { out.id(war).choice(action); }
+    }
+
+    record SendLetter(UUID faction, String title, String text) implements ToServer {
+        public void write(Wire.Out out) { out.optionalId(faction).text(title).text(text); }
+    }
+
+    record AnswerLetter(UUID letter, boolean accept) implements ToServer {
+        public void write(Wire.Out out) { out.id(letter).flag(accept); }
+    }
+
+    record ReadLetter(UUID letter) implements ToServer {
+        public void write(Wire.Out out) { out.optionalId(letter); }
+    }
+
+    record DeleteLetter(UUID letter) implements ToServer {
+        public void write(Wire.Out out) { out.id(letter); }
+    }
+
+    record Admin(AdminAction action, UUID subject, UUID member, String title, String text, int value) implements ToServer {
+        public void write(Wire.Out out) { out.choice(action).optionalId(subject).optionalId(member).text(title).text(text).int32(value); }
+
+        public static Admin of(AdminAction action, UUID subject) { return new Admin(action, subject, null, "", "", 0); }
+    }
+
+    record AdminLand(UUID faction, String world, List<Long> chunks) implements ToServer {
+        public void write(Wire.Out out) { out.optionalId(faction).text(world).list(chunks, Wire.Out::int64); }
+    }
+
+    record StartSiege(Site camp, ChunkRef target) implements ToServer {
+        public void write(Wire.Out out) { out.site(camp).chunk(target); }
     }
 
     record SetRule(String path, String value) implements ToServer {
@@ -86,11 +125,12 @@ public interface ToServer {
 
     List<Class<? extends ToServer>> TYPES = List.of(Hello.class, Create.class, Edit.class, Disband.class, Leave.class,
         Invite.class, AnswerInvite.class, Kick.class, AssignRank.class, SaveRank.class, DeleteRank.class, Transfer.class,
-        Land.class, Pact.class, Declare.class, Surrender.class, SetRule.class);
+        Land.class, Alliance.class, StartSiege.class, SetRule.class, DeclareWar.class,
+        WarOrder.class, SendLetter.class, AnswerLetter.class, ReadLetter.class, DeleteLetter.class, Admin.class, AdminLand.class);
 
     List<Function<Wire.In, ToServer>> READERS = List.of(
         in -> new Hello(in.var()),
-        in -> new Create(in.text(64), in.text(16), in.int32(), in.blob(FLAG_BYTES)),
+        in -> new Create(in.site(), in.text(64), in.text(16), in.int32(), in.blob(FLAG_BYTES)),
         in -> new Edit(in.text(64), in.text(16), in.text(128), in.int32(), in.blob(FLAG_BYTES)),
         in -> new Disband(in.text(64)),
         in -> new Leave(),
@@ -102,10 +142,17 @@ public interface ToServer {
         in -> new DeleteRank(in.id()),
         in -> new Transfer(in.id()),
         in -> new Land(in.choice(LandAction.class), in.text(128), in.list(4096, Wire.In::int64)),
-        in -> new Pact(in.id(), in.choice(PactAction.class)),
-        in -> new Declare(in.site(), in.chunk()),
-        in -> new Surrender(in.id()),
-        in -> new SetRule(in.text(128), in.text(8192)));
+        in -> new Alliance(in.id(), in.choice(AllyAction.class)),
+        in -> new StartSiege(in.site(), in.chunk()),
+        in -> new SetRule(in.text(128), in.text(8192)),
+        in -> new DeclareWar(in.id(), in.text(War.REASON_LIMIT)),
+        in -> new WarOrder(in.id(), in.choice(WarAction.class)),
+        in -> new SendLetter(in.optionalId(), in.text(Letter.TITLE_LIMIT), in.text(Letter.TEXT_LIMIT)),
+        in -> new AnswerLetter(in.id(), in.flag()),
+        in -> new ReadLetter(in.optionalId()),
+        in -> new DeleteLetter(in.id()),
+        in -> new Admin(in.choice(AdminAction.class), in.optionalId(), in.optionalId(), in.text(64), in.text(Letter.TEXT_LIMIT), in.int32()),
+        in -> new AdminLand(in.optionalId(), in.text(128), in.list(4096, Wire.In::int64)));
 
     static byte[] encode(ToServer message) {
         var out = new Wire.Out().var(TYPES.indexOf(message.getClass()));

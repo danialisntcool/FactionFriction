@@ -5,6 +5,7 @@ import me.danialisntcool.factionfriction.core.model.ChunkRef;
 import me.danialisntcool.factionfriction.core.model.Faction;
 import me.danialisntcool.factionfriction.core.model.Permission;
 import me.danialisntcool.factionfriction.core.model.Site;
+import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.net.ToClient.Tone;
 import me.danialisntcool.factionfriction.core.net.ToServer.LandAction;
 
@@ -30,7 +31,7 @@ public final class Territory {
         long limit = rules.claimBase.get() + (long) rules.claimPerMember.get() * faction.members.size()
             + rules.claimPerHour.get() * (faction.activeSeconds / SECONDS_PER_HOUR)
             + (faction.table != null ? rules.claimTableBonus.get() : 0);
-        return (int) Math.min(limit, rules.claimMax.get());
+        return (int) Math.max(0, Math.min(limit, rules.claimMax.get()) + faction.bonusLand);
     }
 
     public int forceLimit(Faction faction) {
@@ -157,10 +158,11 @@ public final class Territory {
                 problem = "claim_siege";
                 continue;
             }
-            set(chunk, null);
             if (faction.table != null && faction.table.chunk().equals(chunk)) {
-                faction.table = null;
+                problem = "claim_table";
+                continue;
             }
+            set(chunk, null);
             done++;
         }
         return new Outcome(done, problem);
@@ -218,18 +220,74 @@ public final class Territory {
         return true;
     }
 
-    public String tableProblem(Actor actor, Site site) {
+    public Faction tableOwner(Site site) {
+        return server.realm.factions.values().stream().filter(faction -> site.equals(faction.table)).findFirst().orElse(null);
+    }
+
+    public boolean canPlaceTable(Actor actor, Site site) {
         Faction faction = server.realm.factionOf(actor.persona());
-        if (faction == null) {
-            return "no_faction";
-        }
         UUID owner = server.realm.claims.owner(site.chunk());
-        return owner != null && !owner.equals(faction.id) ? "protected" : null;
+        if (faction == null) {
+            String problem = settleProblem(actor, site);
+            return problem == null || server.sync.deny(actor, problem);
+        }
+        if (faction.table != null) {
+            return server.sync.deny(actor, "table_exists", faction.table.x(), faction.table.z());
+        }
+        if (!faction.permits(actor.persona(), Permission.EDIT_FACTION)) {
+            return server.sync.deny(actor, "no_permission");
+        }
+        return owner == null || owner.equals(faction.id) || server.sync.deny(actor, "protected");
+    }
+
+    String settleProblem(Actor actor, Site site) {
+        if (!server.port.worldExists(site.world()) || server.rules.blockedWorlds.get().contains(site.world())) {
+            return "blocked_world";
+        }
+        if (server.realm.claims.owner(site.chunk()) != null) {
+            return "claim_taken";
+        }
+        if (server.rules.buffer.get() > 0 && server.realm.claims.foreignWithin(site.chunk(), actor.persona(), server.rules.buffer.get())) {
+            return "claim_buffer";
+        }
+        return server.realm.sieges.values().stream().anyMatch(siege -> siege.inCombat(site.chunk())) ? "claim_siege" : null;
+    }
+
+    void settle(Faction faction, Site site) {
+        faction.table = site;
+        faction.tableDamage = 0;
+        set(site.chunk(), new Claim(faction.id, false));
+    }
+
+    public void useTable(Actor actor, Site site) {
+        Faction owner = tableOwner(site);
+        Faction own = server.realm.factionOf(actor.persona());
+        if (owner != null) {
+            if (owner == own) {
+                server.sync.open(actor.account(), ToClient.Page.MENU);
+            } else {
+                server.sync.deny(actor, "table_foreign", owner.name);
+            }
+        } else if (own != null) {
+            tablePlaced(actor, site);
+            server.sync.open(actor.account(), ToClient.Page.MENU);
+        } else {
+            String problem = settleProblem(actor, site);
+            if (problem != null) {
+                server.sync.deny(actor, problem);
+            } else {
+                server.sync.settle(actor, site);
+            }
+        }
     }
 
     public void tablePlaced(Actor actor, Site site) {
         Faction faction = server.realm.factionOf(actor.persona());
-        if (faction == null || faction.table != null || !faction.permits(actor.persona(), Permission.EDIT_FACTION)) {
+        if (faction == null) {
+            server.sync.notice(actor.account(), "table_ready", Tone.INFO);
+            return;
+        }
+        if (faction.table != null || !faction.permits(actor.persona(), Permission.EDIT_FACTION)) {
             return;
         }
         if (server.realm.claims.owner(site.chunk()) == null && faction.permits(actor.persona(), Permission.CLAIM)) {
@@ -237,13 +295,13 @@ public final class Territory {
         }
         if (faction.id.equals(server.realm.claims.owner(site.chunk()))) {
             faction.table = site;
+            faction.tableDamage = 0;
             server.realm.touch();
             server.sync.card(faction);
             server.sync.markSelf(faction.id);
             server.tell(faction, "table_set", Tone.GOOD, site.x(), site.z());
         }
     }
-
     public void tableRemoved(Site site) {
         for (Faction faction : server.realm.factions.values()) {
             if (site.equals(faction.table)) {

@@ -10,7 +10,7 @@ public final class ClothShape {
     private static final int STRIPS = 16;
     private static final float SIDE = 1.75f;
     private static final float TOP = FlagBlock.HEIGHT - 0.2f;
-    private static final float HOIST = 0.0625f;
+    private static final float HOIST = 0.09f;
 
     private static float depth(float reach, float time) {
         return (float) (Math.sin(time * 3.1f - reach * 5.5f) * 0.16 + Math.sin(time * 1.7f - reach * 2.3f) * 0.07) * reach;

@@ -61,6 +61,14 @@ public final class Mc {
         return id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
     }
 
+    public static void teleport(ServerPlayer player, ServerLevel level, double x, double y, double z) {
+        player.teleportTo(level, x, y, z, java.util.Set.of(), player.getYRot(), player.getXRot(), false);
+    }
+
+    public static boolean beneficial(net.minecraft.world.effect.MobEffectInstance effect) {
+        return effect.getEffect().value().isBeneficial();
+    }
+
     public static int minY(Level level) {
         return level.getMinY();
     }

@@ -1,7 +1,6 @@
 package me.danialisntcool.factionfriction.core.server;
 
 import me.danialisntcool.factionfriction.core.claim.Claim;
-import me.danialisntcool.factionfriction.core.config.Rules;
 import me.danialisntcool.factionfriction.core.model.ChunkRef;
 import me.danialisntcool.factionfriction.core.model.Faction;
 import me.danialisntcool.factionfriction.core.model.Permission;
@@ -10,6 +9,7 @@ import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.net.ToClient.Tone;
 import me.danialisntcool.factionfriction.core.war.Siege;
 import me.danialisntcool.factionfriction.core.war.SiegeRecord;
+import me.danialisntcool.factionfriction.core.war.War;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,17 +31,9 @@ public final class Conflict {
         if (faction == null) {
             return null;
         }
-        if (siege.involves(faction)) {
-            return faction;
-        }
-        if (!server.rules.allyJoin.get()) {
-            return null;
-        }
-        boolean attackers = server.realm.allied(faction, siege.attacker);
-        boolean defenders = server.realm.allied(faction, siege.defender);
-        return attackers == defenders ? null : attackers ? siege.attacker : siege.defender;
+        War war = server.realm.wars.get(siege.war);
+        return siege.involves(faction) ? faction : war == null ? null : war.side(faction);
     }
-
     public List<ToClient.Target> targets(Actor actor, Site camp, boolean explain) {
         var realm = server.realm;
         Faction attacker = realm.factionOf(actor.persona());
@@ -78,20 +70,18 @@ public final class Conflict {
         var rules = server.rules;
         var realm = server.realm;
         long now = server.port.now();
-        if (realm.allied(attacker.id, defender.id)) {
-            return "allied";
+        War war = server.wars.between(attacker.id, defender.id);
+        if (war == null) {
+            return "no_war";
         }
-        if (defender.shieldUntil > now) {
-            return "shielded";
+        if (war.stage != War.Stage.ACTIVE) {
+            return "war_not_started";
         }
-        if (attacker.shieldUntil > now && attacker.createdAt + rules.newShield.get() * MINUTE > now) {
-            return "own_shield";
+        if (server.wars.siegesAt(war) > now) {
+            return "war_grace";
         }
         if (realm.cooldowns.getOrDefault(pair(attacker.id, defender.id), 0L) > now) {
             return "siege_cooldown";
-        }
-        if (rules.capital.get() == Rules.CapitalFate.LAST_STAND && isCapital(defender, target) && realm.claims.count(defender.id) > 1) {
-            return "capital_protected";
         }
         if (rules.needBorder.get() && !realm.claims.touches(target, attacker.id)) {
             return "siege_needs_border";
@@ -119,6 +109,11 @@ public final class Conflict {
         return faction.table != null && faction.table.chunk().equals(chunk);
     }
 
+    public boolean capital(Siege siege) {
+        Faction defender = server.realm.faction(siege.defender);
+        return defender != null && isCapital(defender, siege.target);
+    }
+
     private boolean enoughOnline(Faction faction) {
         int percent = server.rules.onlinePercent.get();
         long online = server.port.online().stream()
@@ -132,7 +127,7 @@ public final class Conflict {
             return false;
         }
         if (choices.stream().noneMatch(target -> target.problem().isEmpty())) {
-            return server.sync.deny(actor, choices.get(0).problem());
+            return server.sync.deny(actor, choices.get(0).problem(), server.realm.faction(choices.get(0).defender()).name);
         }
         return true;
     }
@@ -167,7 +162,7 @@ public final class Conflict {
         }
     }
 
-    public boolean declare(Actor actor, Site camp, ChunkRef target) {
+    public boolean startSiege(Actor actor, Site camp, ChunkRef target) {
         if (!actor.chunk().within(camp.chunk(), 1) || server.port.camp(camp) != ServerPort.CampState.STANDING
             || server.realm.siegeAt(camp) != null) {
             return server.sync.deny(actor, "camp_gone");
@@ -177,7 +172,7 @@ public final class Conflict {
             return server.sync.deny(actor, "target_changed");
         }
         if (!choice.problem().isEmpty()) {
-            return server.sync.deny(actor, choice.problem());
+            return server.sync.deny(actor, choice.problem(), server.realm.faction(choice.defender()).name);
         }
         start(server.realm.factionOf(actor.persona()), camp, choice);
         return true;
@@ -186,7 +181,8 @@ public final class Conflict {
     private void start(Faction attacker, Site camp, ToClient.Target target) {
         var rules = server.rules;
         long starts = server.port.ticks() + rules.prepSeconds.get() * TICKS;
-        var siege = new Siege(UUID.randomUUID(), camp, target.chunk(), attacker.id, target.defender(), starts,
+        War war = server.wars.between(attacker.id, target.defender());
+        var siege = new Siege(UUID.randomUUID(), war.id, camp, target.chunk(), attacker.id, target.defender(), starts,
             starts + rules.siegeSeconds.get() * TICKS, rules.goal.get(), rules.breachRadius.get(), rules.combatRadius.get(),
             rules.campHealth.get());
         server.realm.pendingCamps.remove(camp);
@@ -226,7 +222,7 @@ public final class Conflict {
                 continue;
             }
             if (realm.faction(siege.attacker) == null || realm.faction(siege.defender) == null
-                || realm.allied(siege.attacker, siege.defender) || !siege.defender.equals(realm.claims.owner(siege.target))
+                || !realm.wars.containsKey(siege.war) || !siege.defender.equals(realm.claims.owner(siege.target))
                 || server.port.camp(siege.camp) == ServerPort.CampState.MISSING) {
                 end(siege, Siege.Outcome.CANCELLED, "siege_cancelled");
             } else if (now >= siege.endsAt) {
@@ -245,6 +241,10 @@ public final class Conflict {
     }
 
     private void expire(Siege siege) {
+        if (capital(siege)) {
+            end(siege, Siege.Outcome.DEFENDERS, "defenders_won");
+            return;
+        }
         if (siege.attackScore != siege.defenseScore) {
             boolean attackers = siege.attackScore > siege.defenseScore;
             end(siege, attackers ? Siege.Outcome.ATTACKERS : Siege.Outcome.DEFENDERS, attackers ? "attackers_won" : "defenders_won");
@@ -298,7 +298,7 @@ public final class Conflict {
         int score = attackers ? siege.attackScore += points : (siege.defenseScore += points);
         server.realm.touch();
         server.sync.markSieges();
-        if (score >= siege.goal) {
+        if (score >= siege.goal && !(attackers && capital(siege))) {
             end(siege, attackers ? Siege.Outcome.ATTACKERS : Siege.Outcome.DEFENDERS, attackers ? "attackers_won" : "defenders_won");
         }
     }
@@ -363,87 +363,75 @@ public final class Conflict {
         return false;
     }
 
-    public boolean surrender(Actor actor, UUID siegeId) {
-        Faction faction = server.membership.require(actor, Permission.SIEGE);
-        Siege siege = server.realm.sieges.get(siegeId);
-        if (faction == null) {
-            return false;
-        }
-        if (siege == null || !siege.involves(faction.id) || !server.rules.surrender.get()) {
-            return server.sync.deny(actor, "siege_gone");
-        }
-        boolean attackersGiveUp = siege.attacker.equals(faction.id);
-        announce(siege, "surrendered", Tone.WAR, faction.name);
-        end(siege, attackersGiveUp ? Siege.Outcome.DEFENDERS : Siege.Outcome.ATTACKERS,
-            attackersGiveUp ? "defenders_won" : "attackers_won");
-        return true;
-    }
-
-    public void cancelAll(Faction faction) {
-        for (Siege siege : List.copyOf(server.realm.siegesOf(faction.id))) {
-            end(siege, Siege.Outcome.CANCELLED, "siege_cancelled");
-        }
-    }
-
-    private void end(Siege siege, Siege.Outcome outcome, String key) {
+    void close(Siege siege, Siege.Outcome outcome) {
         var realm = server.realm;
         if (realm.sieges.remove(siege.id) == null) {
             return;
         }
-        String attackerName = name(siege.attacker);
-        String defenderName = name(siege.defender);
-        realm.remember(new SiegeRecord(siege.id, outcome, siege.attacker, attackerName, siege.defender, defenderName,
+        realm.remember(new SiegeRecord(siege.id, outcome, siege.attacker, name(siege.attacker), siege.defender, name(siege.defender),
             siege.attackScore, siege.defenseScore, siege.target.world(), siege.target.centerX(), siege.target.centerZ(), server.port.now()));
         server.port.clearCamp(siege.camp);
-        announce(siege, key, outcome == Siege.Outcome.CANCELLED ? Tone.INFO : Tone.WAR, attackerName, defenderName,
-            siege.attackScore, siege.defenseScore);
+        for (UUID side : new UUID[] {siege.attacker, siege.defender}) {
+            Faction faction = realm.faction(side);
+            if (faction != null) {
+                faction.tableDamage = 0;
+            }
+        }
         server.sync.markSieges();
         server.sync.markLog();
-        Faction attacker = realm.faction(siege.attacker);
-        Faction defender = realm.faction(siege.defender);
-        if (outcome == Siege.Outcome.CANCELLED || attacker == null || defender == null) {
+    }
+
+    void end(Siege siege, Siege.Outcome outcome, String key) {
+        var realm = server.realm;
+        if (!realm.sieges.containsKey(siege.id)) {
             return;
         }
-        long now = server.port.now();
-        realm.cooldowns.put(pair(attacker.id, defender.id), now + server.rules.cooldown.get() * MINUTE);
+        Object[] args = {name(siege.attacker), name(siege.defender), siege.attackScore, siege.defenseScore};
+        announce(siege, key, outcome == Siege.Outcome.CANCELLED ? Tone.INFO : Tone.WAR, args);
+        close(siege, outcome);
+        Faction attacker = realm.faction(siege.attacker);
+        Faction defender = realm.faction(siege.defender);
+        War war = realm.wars.get(siege.war);
+        if (attacker != null) {
+            server.mail.news(attacker, key, args);
+        }
+        if (defender != null) {
+            server.mail.news(defender, key, args);
+        }
+        if (outcome == Siege.Outcome.CANCELLED || attacker == null || defender == null || war == null) {
+            return;
+        }
+        realm.cooldowns.put(pair(attacker.id, defender.id), server.port.now() + server.rules.pause.get() * MINUTE);
         boolean captured = outcome == Siege.Outcome.ATTACKERS;
-        (captured ? attacker : defender).wins++;
-        (captured ? defender : attacker).losses++;
+        if (war.attacker.equals(captured ? attacker.id : defender.id)) {
+            war.attackWins++;
+        } else {
+            war.defenseWins++;
+        }
         if (captured) {
-            defender.shieldUntil = now + server.rules.lossShield.get() * MINUTE;
             capture(siege, attacker, defender);
         }
         realm.touch();
+        server.sync.markWars();
         server.sync.card(attacker);
         server.sync.markSelf(attacker.id);
-        if (realm.faction(defender.id) != null) {
-            server.sync.card(defender);
-            server.sync.markSelf(defender.id);
-        }
+        server.sync.card(defender);
+        server.sync.markSelf(defender.id);
     }
 
     private void capture(Siege siege, Faction attacker, Faction defender) {
         var claims = server.realm.claims;
-        var fate = server.rules.capital.get();
         int radius = server.rules.captureRadius.get();
         var fallen = new ArrayList<ChunkRef>();
         fallen.add(siege.target);
-        claims.land(defender.id).stream()
-            .filter(chunk -> !chunk.equals(siege.target) && chunk.within(siege.target, radius))
-            .filter(chunk -> fate != Rules.CapitalFate.LAST_STAND || !isCapital(defender, chunk)).forEach(fallen::add);
-        boolean capitalFell = fallen.stream().anyMatch(chunk -> isCapital(defender, chunk));
-        if (capitalFell && fate != Rules.CapitalFate.CAPTURE) {
-            server.membership.dissolve(defender, "collapsed");
-        } else if (capitalFell) {
-            defender.table = null;
-        }
+        claims.land(defender.id).stream().filter(chunk -> !chunk.equals(siege.target) && chunk.within(siege.target, radius))
+            .filter(chunk -> !isCapital(defender, chunk)).forEach(fallen::add);
         for (ChunkRef chunk : fallen) {
             if (chunk.equals(siege.target) || claims.count(attacker.id) < server.territory.claimLimit(attacker)) {
                 server.territory.set(chunk, new Claim(attacker.id, false));
             }
         }
     }
-
     private String name(UUID faction) {
         Faction found = server.realm.faction(faction);
         return found == null ? "?" : found.name;

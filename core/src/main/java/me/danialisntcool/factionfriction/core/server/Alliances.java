@@ -1,18 +1,19 @@
 package me.danialisntcool.factionfriction.core.server;
 
 import me.danialisntcool.factionfriction.core.model.Faction;
+import me.danialisntcool.factionfriction.core.model.Letter;
 import me.danialisntcool.factionfriction.core.model.Permission;
 import me.danialisntcool.factionfriction.core.net.ToClient.Stance;
 import me.danialisntcool.factionfriction.core.net.ToClient.Tone;
-import me.danialisntcool.factionfriction.core.net.ToServer.PactAction;
+import me.danialisntcool.factionfriction.core.net.ToServer.AllyAction;
 
 import java.util.Locale;
 import java.util.UUID;
 
-public final class Diplomacy {
+public final class Alliances {
     private final FactionServer server;
 
-    Diplomacy(FactionServer server) {
+    Alliances(FactionServer server) {
         this.server = server;
     }
 
@@ -22,7 +23,7 @@ public final class Diplomacy {
         return sent ? received ? Stance.ALLIED : Stance.SENT : received ? Stance.RECEIVED : Stance.NEUTRAL;
     }
 
-    private static boolean fits(PactAction action, Stance stance) {
+    private static boolean fits(AllyAction action, Stance stance) {
         return switch (action) {
             case OFFER -> stance == Stance.NEUTRAL;
             case ACCEPT, DECLINE -> stance == Stance.RECEIVED;
@@ -31,22 +32,22 @@ public final class Diplomacy {
         };
     }
 
-    public boolean change(Actor actor, UUID otherId, PactAction action) {
+    public boolean change(Actor actor, UUID otherId, AllyAction action) {
         Faction own = server.membership.require(actor, Permission.DIPLOMACY);
         Faction other = server.realm.faction(otherId);
         if (own == null) {
             return false;
         }
         if (other == null || other == own || !fits(action, stance(own, other))) {
-            return server.sync.deny(actor, "pact_changed");
+            return server.sync.deny(actor, "alliance_changed");
         }
-        if (action == PactAction.OFFER || action == PactAction.ACCEPT) {
-            if (server.realm.siegesOf(own.id).stream().anyMatch(siege -> siege.involves(otherId))) {
-                return server.sync.deny(actor, "siege_busy");
+        if (action == AllyAction.OFFER || action == AllyAction.ACCEPT) {
+            if (server.wars.between(own.id, otherId) != null) {
+                return server.sync.deny(actor, "alliance_at_war", other.name);
             }
             int limit = server.rules.allyLimit.get();
             if (server.realm.allies(own.id).size() >= limit
-                || action == PactAction.ACCEPT && server.realm.allies(otherId).size() >= limit) {
+                || action == AllyAction.ACCEPT && server.realm.allies(otherId).size() >= limit) {
                 return server.sync.deny(actor, "ally_limit", limit);
             }
         }
@@ -57,8 +58,10 @@ public final class Diplomacy {
             case END -> {
                 own.offers.remove(otherId);
                 other.offers.remove(own.id);
+                server.wars.allianceEnded(own, other);
             }
         }
+        letters(actor, own, other, action);
         server.realm.touch();
         server.sync.markSelf(own.id);
         server.sync.markSelf(otherId);
@@ -66,10 +69,28 @@ public final class Diplomacy {
             server.sync.resendLand();
         }
         server.sync.markSieges();
-        String key = "pact_" + action.name().toLowerCase(Locale.ROOT);
-        Tone tone = action == PactAction.END || action == PactAction.DECLINE ? Tone.BAD : Tone.INFO;
+        String key = "alliance_" + action.name().toLowerCase(Locale.ROOT);
+        Tone tone = action == AllyAction.END || action == AllyAction.DECLINE ? Tone.BAD : Tone.INFO;
         server.tell(own, key, tone, own.name, other.name);
-        server.tell(other, key, tone, own.name, other.name);
+        if (action != AllyAction.OFFER) {
+            server.tell(other, key, tone, own.name, other.name);
+        }
         return true;
+    }
+
+    private void letters(Actor actor, Faction own, Faction other, AllyAction action) {
+        switch (action) {
+            case OFFER -> server.mail.ask(other, Letter.Kind.ALLIANCE, own, actor.name(), own.id, "", own.name);
+            case WITHDRAW -> server.mail.settle(other, Letter.Kind.ALLIANCE, own.id, Letter.Status.CLOSED);
+            case ACCEPT -> {
+                server.mail.settle(own, Letter.Kind.ALLIANCE, other.id, Letter.Status.ACCEPTED);
+                server.mail.news(other, "alliance_accept", own.name, other.name);
+            }
+            case DECLINE -> {
+                server.mail.settle(own, Letter.Kind.ALLIANCE, other.id, Letter.Status.DECLINED);
+                server.mail.news(other, "alliance_decline", own.name, other.name);
+            }
+            case END -> server.mail.news(other, "alliance_end", own.name, other.name);
+        }
     }
 }

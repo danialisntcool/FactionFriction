@@ -1,6 +1,7 @@
 package me.danialisntcool.factionfriction.forge;
 
 import me.danialisntcool.factionfriction.ModContent;
+import me.danialisntcool.factionfriction.client.BorderRenderer;
 import me.danialisntcool.factionfriction.client.FactionClient;
 import me.danialisntcool.factionfriction.client.FlagRenderer;
 import me.danialisntcool.factionfriction.client.GuiCanvas;
@@ -10,6 +11,7 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -32,6 +34,11 @@ final class FactionForgeClient {
         events.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             if (FactionClient.state() != null) {
                 FactionClient.disconnected();
+            }
+        });
+        events.addListener((RenderLevelStageEvent event) -> {
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+                BorderRenderer.draw(event.getPoseStack(), event.getCamera().getPosition());
             }
         });
         events.addListener((TickEvent.ClientTickEvent event) -> {

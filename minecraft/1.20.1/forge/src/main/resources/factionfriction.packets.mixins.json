@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.danialisntcool.factionfriction.mixin.network",
+  "compatibilityLevel": "JAVA_${java}",
+  "mixins": ["PacketContextMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

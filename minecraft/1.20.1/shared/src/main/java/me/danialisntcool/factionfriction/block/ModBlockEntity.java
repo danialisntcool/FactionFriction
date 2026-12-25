@@ -16,6 +16,10 @@ public abstract class ModBlockEntity extends BlockEntity {
         super(type, pos, state);
     }
 
+    public net.minecraft.world.phys.AABB getRenderBoundingBox() {
+        return new net.minecraft.world.phys.AABB(getBlockPos()).inflate(3, 0, 3).expandTowards(0, FlagBlock.HEIGHT, 0);
+    }
+
     protected abstract String data();
 
     protected abstract void data(String text);

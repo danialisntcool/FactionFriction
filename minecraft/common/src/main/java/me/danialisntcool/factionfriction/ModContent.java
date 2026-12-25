@@ -55,7 +55,7 @@ public final class ModContent {
         return switch (name) {
             case FLAG -> new FlagBlock(properties.mapColor(MapColor.METAL).sound(SoundType.METAL).strength(2, 6));
             case CAMP -> new SiegeCampBlock(properties.mapColor(MapColor.COLOR_BROWN).sound(SoundType.WOOL).strength(3, 1200));
-            case TABLE -> new FactionTableBlock(properties.mapColor(MapColor.COLOR_BROWN).sound(SoundType.NETHERITE_BLOCK).strength(3, 1200));
+            case TABLE -> new FactionTableBlock(properties.mapColor(MapColor.COLOR_BROWN).sound(SoundType.WOOD).strength(8, 1200));
             default -> throw new IllegalArgumentException(name);
         };
     }

@@ -6,6 +6,7 @@ public final class Field {
     public final int limit;
     private final IntPredicate allowed;
     private String value = "";
+    private boolean multiline;
     int cursor;
     int anchor;
     int scroll;
@@ -18,6 +19,11 @@ public final class Field {
         this.limit = limit;
         this.allowed = allowed;
         set(value);
+    }
+
+    public Field lines() {
+        multiline = true;
+        return this;
     }
 
     public String get() {
@@ -37,7 +43,7 @@ public final class Field {
 
     void insert(String text) {
         var clean = new StringBuilder();
-        text.codePoints().filter(c -> c >= 32 && c != 127 && c != 167 && allowed.test(c)).forEach(clean::appendCodePoint);
+        text.codePoints().filter(c -> c >= 32 && c != 127 && c != 167 && allowed.test(c) || multiline && c == '\n').forEach(clean::appendCodePoint);
         int start = Math.min(cursor, anchor);
         int end = Math.max(cursor, anchor);
         int room = limit - (value.length() - (end - start));

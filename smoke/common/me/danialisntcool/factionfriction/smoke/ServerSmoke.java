@@ -22,6 +22,8 @@ public final class ServerSmoke {
     private static final int FINISH = 180;
     private static final int PATIENCE = 2400;
 
+    private static final BlockPos TABLE = new BlockPos(5, 100, 12);
+
     private static int serverTicks;
     private static Trial trial;
 
@@ -64,9 +66,10 @@ public final class ServerSmoke {
         var home = new BlockPos(8, 100, 8);
         var chunk = Guard.chunk(level, home);
         var founder = new Actor(new UUID(1, 1), new UUID(1, 1), "Founder", false, false, false, chunk);
-        var faction = core.membership.create(founder, "Smoke Signal " + level.getGameTime(), "", 0x2F6E4F, new byte[0]);
+        level.setBlock(TABLE, ModContent.table().defaultBlockState(), Block.UPDATE_ALL);
+        var faction = core.membership.create(founder, Guard.site(level, TABLE), "Smoke Signal " + level.getGameTime(), "", 0x2F6E4F, new byte[0]);
         Smoke.check("faction.created", faction != null);
-        Smoke.check("land.claimed", core.territory.change(founder, ToServer.LandAction.CLAIM, chunk.world(), List.of(chunk.packed())) == 1);
+        Smoke.check("land.claimed", core.realm.claims.count(faction.id) == 1);
         core.territory.change(founder, ToServer.LandAction.FORCE, chunk.world(), List.of(chunk.packed()));
         Smoke.check("protection.stranger", !core.protection.allows(stranger(chunk), chunk, Permission.BUILD));
         Smoke.check("protection.founder", core.protection.allows(founder, chunk, Permission.BUILD));
@@ -77,6 +80,10 @@ public final class ServerSmoke {
         }
         level.explode(null, 8, 100, 8, 4, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
         Smoke.check("explosion.claimed", level.getBlockState(new BlockPos(8, 99, 8)).is(Blocks.DIRT));
+        core.rules.guardExplosions.accept("false");
+        level.explode(null, 5.5, 101, 12.5, 3, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
+        core.rules.guardExplosions.reset();
+        Smoke.check("explosion.table", level.getBlockState(TABLE).is(ModContent.table()));
         level.explode(null, -8, 100, 8, 4, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
         Smoke.check("explosion.wilderness", level.getBlockState(new BlockPos(-8, 99, 8)).isAir());
         var piston = new BlockPos(17, 100, 8);

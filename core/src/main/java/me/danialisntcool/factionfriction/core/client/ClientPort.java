@@ -12,6 +12,8 @@ public interface ClientPort {
 
     boolean hasText(String key);
 
+    String language();
+
     default String count(String key, int amount, Object... args) {
         String single = key + ".one";
         return translate(amount == 1 && hasText(single) ? single : key, args);
@@ -50,4 +52,6 @@ public interface ClientPort {
     List<String> onlineNames();
 
     void announce(String text, int color);
+
+    void chime(me.danialisntcool.factionfriction.core.net.ToClient.Tone tone);
 }

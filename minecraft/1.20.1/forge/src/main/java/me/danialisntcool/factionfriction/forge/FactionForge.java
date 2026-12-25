@@ -8,6 +8,7 @@ import me.danialisntcool.factionfriction.compat.Compat;
 import me.danialisntcool.factionfriction.core.ModInfo;
 import me.danialisntcool.factionfriction.mc.Mc;
 import me.danialisntcool.factionfriction.server.FactionCommands;
+import me.danialisntcool.factionfriction.server.Guard;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -24,6 +26,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.fml.DistExecutor;
@@ -91,6 +94,9 @@ public final class FactionForge implements Platform {
                 FactionMod.left(player);
             }
         });
+        ClaimEvents.register(events);
+        ClaimEvents.listen(events, BlockEvent.BreakEvent.class, event -> event.getLevel() instanceof Level level
+            && Guard.refusesBreaking(event.getPlayer(), level, event.getPos()));
         events.addListener((RegisterCommandsEvent event) -> FactionCommands.register(event.getDispatcher()));
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> FactionForgeClient.start(bus));
     }

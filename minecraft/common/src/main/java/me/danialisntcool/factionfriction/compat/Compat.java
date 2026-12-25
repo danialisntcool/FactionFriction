@@ -68,7 +68,12 @@ public final class Compat {
     }
 
     public static void common() {
-        install("bluemap", () -> hooks.add(new BlueMapLink()));
+        var webMaps = new WebMaps();
+        hooks.add(webMaps);
+        install("bluemap", () -> webMaps.add(new BlueMapLink()));
+        install("squaremap", () -> webMaps.add(new SquaremapLink()));
+        install("pl3xmap", () -> webMaps.add(new Pl3xMapLink()));
+        install("dynmap", () -> webMaps.add(new DynmapLink()));
         install("goety", () -> owners.add(new GoetyLink()));
         install("switchy", () -> hooks.add(new SwitchyLink()));
         install("create", CreateLink::install);
@@ -139,6 +144,11 @@ public final class Compat {
 
     public static boolean combatant(Entity entity) {
         return machines != null && machines.contraption(entity) != null;
+    }
+
+    public static java.util.Optional<UUID> machineOwner(Entity entity) {
+        UUID machine = machines == null ? null : machines.contraption(entity);
+        return machine == null ? null : java.util.Optional.ofNullable(FactionMod.server().realm.bindings.get(machine));
     }
 
     public static Boolean machineVerdict(ServerPlayer player, Entity entity) {

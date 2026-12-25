@@ -7,6 +7,7 @@ import me.danialisntcool.factionfriction.core.model.Member;
 import me.danialisntcool.factionfriction.core.model.Names;
 import me.danialisntcool.factionfriction.core.model.Permission;
 import me.danialisntcool.factionfriction.core.model.Rank;
+import me.danialisntcool.factionfriction.core.model.Site;
 import me.danialisntcool.factionfriction.core.net.ToClient.Tone;
 import me.danialisntcool.factionfriction.core.net.ToServer;
 
@@ -41,10 +42,19 @@ public final class Membership {
         invites.values().removeIf(Map::isEmpty);
     }
 
-    public Faction create(Actor actor, String rawName, String rawTag, int color, byte[] art) {
+    public Faction create(Actor actor, Site table, String rawName, String rawTag, int color, byte[] art) {
         var realm = server.realm;
         if (realm.factionOf(actor.persona()) != null) {
             server.sync.deny(actor, "already_member");
+            return null;
+        }
+        if (!actor.chunk().within(table.chunk(), 1) || server.territory.tableOwner(table) != null || !server.port.tableStands(table)) {
+            server.sync.deny(actor, "table_needed");
+            return null;
+        }
+        String unsettled = server.territory.settleProblem(actor, table);
+        if (unsettled != null) {
+            server.sync.deny(actor, unsettled);
             return null;
         }
         String name = Names.tidy(rawName);
@@ -62,7 +72,9 @@ public final class Membership {
         var faction = Faction.found(UUID.randomUUID(), name, tag, color, flag, founder, now);
         faction.shieldUntil = now + server.rules.newShield.get() * MINUTE;
         realm.add(faction);
+        server.territory.settle(faction, table);
         invites.remove(actor.persona());
+        server.sync.mail(actor);
         server.sync.card(faction);
         server.sync.identity(actor);
         server.sync.markSelf(faction.id);
@@ -176,6 +188,9 @@ public final class Membership {
         if (faction == null || rosterLocked(actor, faction)) {
             return false;
         }
+        if (!server.wars.led(faction.id).isEmpty()) {
+            return server.sync.deny(actor, "disband_at_war");
+        }
         if (!Names.tidy(confirmation).equalsIgnoreCase(faction.name)) {
             return server.sync.deny(actor, "confirm_name");
         }
@@ -184,13 +199,17 @@ public final class Membership {
     }
 
     public void dissolve(Faction faction, String noticeKey) {
+        dissolve(faction, noticeKey, server.rules.announceFounding.get());
+    }
+
+    void dissolve(Faction faction, String noticeKey, boolean everyone) {
         var realm = server.realm;
-        server.conflict.cancelAll(faction);
+        server.wars.disbanded(faction);
         for (ChunkRef chunk : List.copyOf(realm.claims.land(faction.id))) {
             server.territory.set(chunk, null);
         }
         var online = server.port.online().stream().filter(actor -> faction.members.containsKey(actor.persona())).toList();
-        if (server.rules.announceFounding.get()) {
+        if (everyone) {
             server.tellEveryone(noticeKey, Tone.BAD, faction.name);
         } else {
             server.tell(faction, noticeKey, Tone.BAD, faction.name);
@@ -201,6 +220,7 @@ public final class Membership {
         for (Actor actor : online) {
             server.sync.identity(actor);
             server.sync.self(actor);
+            server.sync.mail(actor);
         }
         realm.factions.keySet().forEach(server.sync::markSelf);
     }
@@ -217,12 +237,12 @@ public final class Membership {
             if (faction.members.size() > 1) {
                 return server.sync.deny(actor, "founder_leave");
             }
-            dissolve(faction, "disbanded");
-            return true;
+            return disband(actor, faction.name);
         }
         server.realm.leave(faction, actor.persona());
         departed(faction, actor);
         server.tell(faction, "member_left", Tone.INFO, actor.name());
+        server.mail.news(faction, "member_left", actor.name());
         server.sync.notice(actor.account(), "you_left", Tone.INFO, faction.name);
         return true;
     }
@@ -232,6 +252,7 @@ public final class Membership {
         server.sync.markSelf(faction.id);
         server.sync.identity(actor);
         server.sync.self(actor);
+        server.sync.mail(actor);
     }
 
     public boolean invite(Actor actor, String playerName) {
@@ -286,7 +307,9 @@ public final class Membership {
         server.sync.card(faction);
         server.sync.markSelf(faction.id);
         server.sync.identity(actor);
+        server.sync.mail(actor);
         server.tell(faction, "member_joined", Tone.GOOD, actor.name(), faction.name);
+        server.mail.news(faction, "member_joined", actor.name(), faction.name);
         return true;
     }
 
@@ -306,15 +329,52 @@ public final class Membership {
         if (!outranks(actor, faction, faction.rankOf(persona).weight)) {
             return false;
         }
+        remove(actor, faction, target);
+        return true;
+    }
+
+    boolean expel(Actor admin, Faction faction, UUID persona) {
+        Member target = persona == null ? null : faction.members.get(persona);
+        if (target == null || persona.equals(faction.founder)) {
+            return server.sync.deny(admin, "unknown_member");
+        }
+        remove(admin, faction, target);
+        return true;
+    }
+
+    private void remove(Actor actor, Faction faction, Member target) {
+        UUID persona = target.persona;
         server.realm.leave(faction, persona);
         server.sync.card(faction);
         server.sync.markSelf(faction.id);
         server.tell(faction, "member_kicked", Tone.INFO, target.name, actor.name());
+        server.mail.news(faction, "member_kicked", target.name, actor.name());
         Actor online = server.port.actor(target.account);
         if (online != null && online.persona().equals(persona)) {
             departed(faction, online);
             server.sync.notice(online.account(), "you_were_kicked", Tone.BAD, faction.name);
         }
+    }
+
+    boolean rename(Actor admin, Faction faction, boolean wholeName, String raw) {
+        String value = wholeName ? Names.tidy(raw) : Names.tidy(raw).toUpperCase(Locale.ROOT);
+        if (!(wholeName ? nameAllowed(admin, value, faction) : tagAllowed(admin, value, faction))) {
+            return false;
+        }
+        if (wholeName) {
+            faction.name = value;
+        } else {
+            faction.tag = value;
+        }
+        return true;
+    }
+
+    boolean crown(Actor admin, Faction faction, UUID persona) {
+        Member heir = persona == null ? null : faction.members.get(persona);
+        if (heir == null || persona.equals(faction.founder)) {
+            return server.sync.deny(admin, "unknown_member");
+        }
+        handOver(faction, faction.members.get(faction.founder), heir);
         return true;
     }
 
@@ -431,16 +491,20 @@ public final class Membership {
         if (heir == null || persona.equals(actor.persona())) {
             return server.sync.deny(actor, "unknown_member");
         }
-        Member former = faction.members.get(actor.persona());
+        handOver(faction, faction.members.get(actor.persona()), heir);
+        return true;
+    }
+
+    private void handOver(Faction faction, Member former, Member heir) {
         former.rank = faction.standard(Rank.Kind.CO_FOUNDER).id;
         heir.rank = faction.standard(Rank.Kind.FOUNDER).id;
-        faction.founder = persona;
+        faction.founder = heir.persona;
         server.realm.touch();
         server.sync.card(faction);
         server.sync.markSelf(faction.id);
         refreshIdentity(former);
         refreshIdentity(heir);
         server.tell(faction, "transferred", Tone.INFO, heir.name, faction.name);
-        return true;
+        server.mail.news(faction, "transferred", heir.name, faction.name);
     }
 }

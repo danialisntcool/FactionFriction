@@ -25,6 +25,9 @@ repositories {
 }
 
 sourceSets.main {
+    if (project.ext.loader != 'forge') {
+        java.srcDir rootProject.file("minecraft/${project.ext.loader}/src/main/java")
+    }
     if (game != '26.2') {
         java.srcDirs rootProject.file('minecraft/legacy/src/main/java'), rootProject.file('minecraft/compat/src/main/java')
     }
@@ -37,6 +40,8 @@ sourceSets.main {
 
 dependencies {
     compileOnly 'de.bluecolored:bluemap-api:2.7.7'
+    ['xyz.jpenilla:squaremap-api:1.2.0', 'maven.modrinth:pl3xmap:5NMtjPO0', 'maven.modrinth:dynmap:RtI5TFAi',
+     'maven.modrinth:voxelmap-updated:aZ8lXkb9'].each { compileOnly(it) { transitive = false } }
     rootProject.ext.mapMods[project.name].each { add(project.ext.modConfiguration, it) { transitive = false } }
     add(project.ext.loader == 'fabric' ? project.ext.modConfiguration : 'compileOnly', files(rootProject.ext.mapLibraries[project.name]))
 }

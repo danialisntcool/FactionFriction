@@ -1,6 +1,7 @@
 package me.danialisntcool.factionfriction.neoforge;
 
 import me.danialisntcool.factionfriction.ModContent;
+import me.danialisntcool.factionfriction.client.BorderRenderer;
 import me.danialisntcool.factionfriction.client.FactionClient;
 import me.danialisntcool.factionfriction.client.FlagRenderer;
 import me.danialisntcool.factionfriction.client.GuiCanvas;
@@ -14,6 +15,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -35,6 +37,11 @@ final class FactionNeoForgeClient {
         events.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             if (FactionClient.state() != null) {
                 FactionClient.disconnected();
+            }
+        });
+        events.addListener((RenderLevelStageEvent event) -> {
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+                BorderRenderer.draw(event.getPoseStack(), event.getCamera().getPosition());
             }
         });
         events.addListener((ClientTickEvent.Post event) -> {

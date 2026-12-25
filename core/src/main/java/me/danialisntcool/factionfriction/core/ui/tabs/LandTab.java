@@ -10,15 +10,11 @@ public final class LandTab implements Pane {
     private final MapPane map;
 
     public LandTab(ClientState state) {
-        map = new MapPane(state);
+        map = new MapPane(state, false);
     }
 
     @Override
     public void draw(Ui ui, Rect body) {
-        boolean crowded = ui.look.frame(ui.width, ui.height, 7).corner().intersect(body).h() > 0;
-        map.draw(ui, crowded ? body.below(18) : body);
-        if (crowded) {
-            ui.text(ui.t("tab.land"), body.x(), body.y() + 1, body.w() - 40, ui.look.heading);
-        }
+        map.draw(ui, body);
     }
 }

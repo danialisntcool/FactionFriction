@@ -12,7 +12,7 @@ public final class Rank {
     public enum Kind {
         FOUNDER("Founder", 1000, 0xF2C14E, Permission.ALL),
         CO_FOUNDER("Co-Founder", 900, 0xE58F4B, Permission.ALL),
-        MILITARY("Military", 500, 0xC8553D, mask(BUILD, INTERACT, CONTAINERS, SIEGE, MACHINES)),
+        MILITARY("Military", 500, 0xC8553D, mask(BUILD, INTERACT, CONTAINERS, SIEGE, MACHINES, MESSAGES)),
         CIVILIAN("Civilian", 0, 0x9FB4A2, mask(BUILD, INTERACT)),
         CUSTOM("Rank", 100, 0x7FA8C9, mask(BUILD, INTERACT));
 
@@ -26,6 +26,15 @@ public final class Rank {
             this.weight = weight;
             this.color = color;
             this.permissions = permissions;
+        }
+
+        public static Kind titled(String name) {
+            for (Kind kind : values()) {
+                if (kind != CUSTOM && kind.title.equals(name)) {
+                    return kind;
+                }
+            }
+            return null;
         }
 
         public boolean editable() {
@@ -50,7 +59,7 @@ public final class Rank {
         this.name = name;
         this.color = color & 0xFFFFFF;
         this.weight = weight;
-        this.permissions = permissions & Permission.ALL;
+        this.permissions = kind.editable() ? permissions & Permission.ALL : kind.permissions;
     }
 
     public static Rank standard(Kind kind) {

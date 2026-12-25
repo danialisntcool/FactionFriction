@@ -7,32 +7,99 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import xaero.map.MapProcessor;
 import xaero.map.WorldMapSession;
 import xaero.map.gui.IRightClickableElement;
 import xaero.map.gui.MapTileSelection;
 import xaero.map.gui.dropdown.rightclick.RightClickOption;
 import xaero.map.highlight.ChunkHighlighter;
 import xaero.map.highlight.HighlighterRegistry;
+import xaero.map.region.MapRegion;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
-public final class XaeroMapLink {
+public final class XaeroMapLink implements ClientCompat.MapLink {
+    private static final int LOADED = 2;
+    private static final int UNLOADED = 0;
+    private static final int STORED = 4;
+    private static final int PATIENCE = 200;
+
+    private final Map<Long, Integer> stale = new HashMap<>();
+    private String staleWorld = "";
+
     public static void register(HighlighterRegistry registry) {
         registry.register(new Claims());
     }
 
-    static void refresh(String world, Set<Long> regions) {
+    private static MapProcessor processor() {
         var session = WorldMapSession.getCurrentSession();
-        if (session == null || session.getMapProcessor() == null || session.getMapProcessor().getMapWorld() == null) {
+        var processor = session == null ? null : session.getMapProcessor();
+        return processor == null || processor.getMapWorld() == null ? null : processor;
+    }
+
+    @Override
+    public void changed(String world, Set<Long> regions) {
+        MapProcessor processor = processor();
+        if (processor == null) {
             return;
         }
-        for (var dimension : session.getMapProcessor().getMapWorld().getDimensionsList()) {
+        var affected = new HashSet<Long>();
+        for (long region : regions) {
+            int x = ChunkRef.unpackX(region);
+            int z = ChunkRef.unpackZ(region);
+            affected.addAll(List.of(region, ChunkRef.pack(x - 1, z), ChunkRef.pack(x + 1, z), ChunkRef.pack(x, z - 1), ChunkRef.pack(x, z + 1)));
+        }
+        for (var dimension : processor.getMapWorld().getDimensionsList()) {
             if (Mc.dimension(dimension.getDimId()).equals(world)) {
-                regions.forEach(region -> dimension.getHighlightHandler()
-                    .clearCachedHash(ChunkRef.unpackX(region), ChunkRef.unpackZ(region)));
+                affected.forEach(region -> dimension.getHighlightHandler().clearCachedHash(ChunkRef.unpackX(region), ChunkRef.unpackZ(region)));
+            }
+        }
+        if (!world.equals(staleWorld)) {
+            stale.clear();
+            staleWorld = world;
+        }
+        affected.forEach(region -> stale.put(region, PATIENCE));
+        tick();
+    }
+
+    @Override
+    public void tick() {
+        MapProcessor processor = stale.isEmpty() ? null : processor();
+        var dimension = processor == null ? null : processor.getMapWorld().getCurrentDimension();
+        if (dimension == null || !Mc.dimension(dimension.getDimId()).equals(staleWorld)) {
+            stale.clear();
+            return;
+        }
+        stale.entrySet().removeIf(entry -> {
+            MapRegion region = processor.getLeafMapRegion(processor.getCurrentCaveLayer(), ChunkRef.unpackX(entry.getKey()),
+                ChunkRef.unpackZ(entry.getKey()), false);
+            if (region == null || region.getLoadState() == UNLOADED || region.getHighlightsHash()
+                == dimension.getHighlightHandler().getRegionHash(region.getRegionX(), region.getRegionZ())) {
+                return true;
+            }
+            repaint(processor, region);
+            entry.setValue(entry.getValue() - 1);
+            return entry.getValue() <= 0;
+        });
+    }
+
+    private static void repaint(MapProcessor processor, MapRegion region) {
+        synchronized (region) {
+            if (!region.canRequestReload_unsynced()) {
+                return;
+            }
+            int state = region.getLoadState();
+            if (state == STORED) {
+                processor.getMapSaveLoad().requestLoad(region, "faction claims");
+                processor.getMapSaveLoad().setNextToLoadByViewing(region);
+            } else if (state == LOADED) {
+                region.requestRefresh(processor);
             }
         }
     }
@@ -108,6 +175,4 @@ public final class XaeroMapLink {
             }
         }
     }
-
-    private XaeroMapLink() {}
 }

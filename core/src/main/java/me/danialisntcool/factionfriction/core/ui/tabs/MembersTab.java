@@ -7,6 +7,8 @@ import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.net.ToServer;
 import me.danialisntcool.factionfriction.core.ui.Dialogs;
 import me.danialisntcool.factionfriction.core.ui.Field;
+import me.danialisntcool.factionfriction.core.ui.Letters;
+import me.danialisntcool.factionfriction.core.ui.Look;
 import me.danialisntcool.factionfriction.core.ui.Pane;
 import me.danialisntcool.factionfriction.core.ui.Rect;
 import me.danialisntcool.factionfriction.core.ui.Ui;
@@ -27,24 +29,34 @@ public final class MembersTab implements Pane {
 
     @Override
     public void draw(Ui ui, Rect body) {
-        ui.text(ui.t("members.title"), body.x(), body.y() + 1, body.w() - 40, ui.look.heading);
-        int top = 18;
-        if (state.can(Permission.INVITE)) {
-            top += invite(ui, body.below(18));
-        }
-        Rect list = body.below(top);
         var members = state.self().members().stream().sorted(Comparator
             .comparing((ToClient.MemberView member) -> !member.online())
             .thenComparing(member -> -weight(member)).thenComparing(ToClient.MemberView::name, String.CASE_INSENSITIVE_ORDER)).toList();
+        boolean may = state.can(Permission.INVITE);
+        int footer = may ? 27 : 1;
+        ui.look.section(ui, body, ui.t("members.title"), ui.t("members.count", members.stream().filter(ToClient.MemberView::online).count(), members.size()));
+        Rect head = body.inset(1, Look.HEADER + 1, 1, 0).top(14);
+        ui.look.columns(ui, head);
+        ui.text(ui.t("members.name"), head.x() + 25, head.y() + 3, ui.look.muted);
+        ui.text(ui.t("members.rank"), rankX(head), head.y() + 3, ui.look.muted);
+        ui.textEnd(ui.t("members.status"), head.right() - 10, head.y() + 3, ui.look.muted);
+        Rect list = body.inset(1, Look.HEADER + 15, 1, footer);
         int offset = ui.scrollArea("members", list, members.size() * ROW);
         ui.clip(list);
         for (int i = 0; i < members.size(); i++) {
-            Rect row = new Rect(list.x(), list.y() + i * ROW - offset, list.w() - 6, ROW);
+            Rect row = new Rect(list.x(), list.y() + i * ROW - offset, Ui.across(list, members.size() * ROW), ROW);
             if (row.bottom() >= list.y() && row.y() <= list.bottom()) {
                 member(ui, row, members.get(i));
             }
         }
         ui.unclip();
+        if (may) {
+            invite(ui, ui.look.bar(ui, body, 26));
+        }
+    }
+
+    private static int rankX(Rect row) {
+        return row.x() + row.w() * 45 / 100;
     }
 
     private int weight(ToClient.MemberView member) {
@@ -52,31 +64,29 @@ public final class MembersTab implements Pane {
         return rank == null ? 0 : rank.weight;
     }
 
-    private int invite(Ui ui, Rect area) {
-        ui.field("invite", new Rect(area.x(), area.y(), area.w() - 66, 18), guest, ui.t("members.invite_hint"), true);
-        if (ui.button("invite:send", new Rect(area.right() - 62, area.y(), 62, 18), ui.t("members.invite"), Ui.Tone.PRIMARY, !guest.get().isBlank())) {
+    private void invite(Ui ui, Rect area) {
+        int button = ui.g.textWidth(ui.t("members.invite")) + 18;
+        Rect field = new Rect(area.x(), area.y(), Math.min(150, area.w() - button - 4), 18);
+        ui.field("invite", field, guest, ui.t("members.invite_hint"), true);
+        if (ui.button("invite:send", new Rect(field.right() + 4, area.y(), button, 18), ui.t("members.invite"), Ui.Tone.PRIMARY, !guest.get().isBlank())) {
             state.send(new ToServer.Invite(guest.get()));
             guest.set("");
         }
         String typed = guest.get().toLowerCase(Locale.ROOT);
         List<String> names = state.port.onlineNames().stream()
             .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(typed) && !name.equalsIgnoreCase(typed))
-            .filter(name -> state.self().members().stream().noneMatch(member -> member.name().equalsIgnoreCase(name))).limit(6).toList();
-        if (names.isEmpty()) {
-            return 24;
-        }
-        int x = area.x();
+            .filter(name -> state.self().members().stream().noneMatch(member -> member.name().equalsIgnoreCase(name))).toList();
+        int x = field.right() + button + 12;
         for (String name : names) {
             int width = ui.g.textWidth(name) + 10;
             if (x + width > area.right()) {
                 break;
             }
-            if (ui.button("invite:" + name, new Rect(x, area.y() + 21, width, 14), name, Ui.Tone.QUIET, true)) {
+            if (ui.button("invite:" + name, new Rect(x, area.y() + 1, width, 16), name, Ui.Tone.QUIET, true)) {
                 guest.set(name);
             }
             x += width + 3;
         }
-        return 41;
     }
 
     private void member(Ui ui, Rect row, ToClient.MemberView member) {
@@ -84,23 +94,24 @@ public final class MembersTab implements Pane {
         boolean manage = !self && weight(member) < ownWeight()
             && (state.can(Permission.KICK) || state.can(Permission.ASSIGN_RANKS));
         ui.look.row(ui, row, manage && ui.hover(row), false);
-        ui.g.head(member.account(), row.x() + 4, row.y() + 4, 12);
+        ui.g.head(member.account(), row.x() + 7, row.y() + 4, 12);
         Rank rank = state.rank(member.rank());
-        String presence = member.online() ? ui.t("members.online") : ui.t("members.seen", OverviewTab.day(member.lastSeen()));
-        int presenceWidth = Math.min(ui.g.textWidth(presence), row.w() / 3);
-        ui.textEnd(ui.fit(presence, presenceWidth), row.right() - 5, row.y() + 6, member.online() ? ui.look.good : ui.look.muted);
-        int rankX = row.x() + 22 + (row.w() - 30 - presenceWidth) / 2;
-        ui.text(member.name(), row.x() + 22, row.y() + 6, rankX - row.x() - 28, ui.look.heading);
+        String presence = member.online() ? ui.t("members.online") : Letters.ago(ui, member.lastSeen());
+        ui.textEnd(presence, row.right() - 6, row.y() + 6, member.online() ? ui.look.good : ui.look.muted);
+        int rankX = rankX(row);
+        ui.text(member.name(), row.x() + 25, row.y() + 6, rankX - row.x() - 31, ui.look.heading);
         if (rank != null) {
             ui.g.fill(rankX, row.y() + 7, 5, 5, 0xFF000000 | rank.color);
-            ui.text(rank.name, rankX + 9, row.y() + 6, row.right() - presenceWidth - rankX - 18, ui.look.text);
+            ui.text(state.rankName(rank.name), rankX + 9, row.y() + 6, row.right() - 18 - ui.g.textWidth(presence) - rankX, ui.look.text);
         }
-        if (manage && ui.pressed(row, 0)) {
-            ui.sound();
-            sheet(ui, member);
+        if (manage) {
+            ui.tip(row, ui.t("members.manage", member.name()));
+            if (ui.pressed(row, 0)) {
+                ui.sound();
+                sheet(ui, member);
+            }
         }
     }
-
     private int ownWeight() {
         Rank rank = state.rank();
         return rank == null ? 0 : rank.weight;
@@ -125,7 +136,7 @@ public final class MembersTab implements Pane {
                 boolean current = rank.id().equals(member.rank());
                 u.look.row(u, row, u.hover(row), current);
                 u.g.fill(row.x() + 5, row.y() + 6, 5, 5, 0xFF000000 | rank.color());
-                u.text(rank.name(), row.x() + 15, row.y() + 5, row.w() - 20, current ? u.look.heading : u.look.text);
+                u.text(state.rankName(rank.name()), row.x() + 15, row.y() + 5, row.w() - 20, current ? u.look.heading : u.look.text);
                 if (!current && u.pressed(row, 0)) {
                     u.sound();
                     state.send(new ToServer.AssignRank(member.persona(), rank.id()));

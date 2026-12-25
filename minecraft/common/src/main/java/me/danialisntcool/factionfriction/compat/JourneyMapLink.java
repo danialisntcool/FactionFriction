@@ -23,13 +23,12 @@ import java.util.Set;
 
 final class JourneyMapLink {
     private static final int HEIGHT = 64;
-    private static final int INTERVAL = 20;
 
     private static IClientAPI map;
     private static boolean stale = true;
     private static String shownWorld = "";
     private static boolean shown;
-    private static int waited;
+    private static int shownOpacity;
 
     static ClientCompat.MapLink live() {
         return new ClientCompat.MapLink() {
@@ -40,8 +39,7 @@ final class JourneyMapLink {
 
             @Override
             public void tick() {
-                if (map != null && ++waited >= INTERVAL) {
-                    waited = 0;
+                if (map != null) {
                     refresh();
                 }
             }
@@ -72,12 +70,13 @@ final class JourneyMapLink {
         }
         String world = Mc.dimension(level);
         boolean enabled = state.prefs.journeyMap.get();
-        if (!stale && world.equals(shownWorld) && enabled == shown) {
+        if (!stale && world.equals(shownWorld) && enabled == shown && shownOpacity == state.prefs.claimOpacity.get()) {
             return;
         }
         stale = false;
         shownWorld = world;
         shown = enabled;
+        shownOpacity = state.prefs.claimOpacity.get();
         map.removeAll(ModInfo.ID);
         if (!enabled) {
             return;

@@ -8,6 +8,7 @@ import me.danialisntcool.factionfriction.compat.Compat;
 import me.danialisntcool.factionfriction.core.ModInfo;
 import me.danialisntcool.factionfriction.mc.Parcel;
 import me.danialisntcool.factionfriction.server.FactionCommands;
+import me.danialisntcool.factionfriction.server.Guard;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -15,6 +16,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -28,6 +30,8 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -81,6 +85,11 @@ public final class FactionNeoForge implements Platform {
                 FactionMod.left(player);
             }
         });
+        ClaimEvents.register(events);
+        ClaimEvents.listen(events, PlayerInteractEvent.EntityInteractSpecific.class,
+            event -> Guard.stopsTouching(event.getEntity(), event.getTarget(), false));
+        ClaimEvents.listen(events, BlockEvent.BreakEvent.class, event -> event.getLevel() instanceof Level level
+            && Guard.refusesBreaking(event.getPlayer(), level, event.getPos()));
         events.addListener((RegisterCommandsEvent event) -> FactionCommands.register(event.getDispatcher()));
         if (!dedicatedServer()) {
             FactionNeoForgeClient.start(bus);

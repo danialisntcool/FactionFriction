@@ -9,11 +9,14 @@ import me.danialisntcool.factionfriction.core.claim.Claim;
 import me.danialisntcool.factionfriction.core.model.ChunkRef;
 import me.danialisntcool.factionfriction.core.model.Faction;
 import me.danialisntcool.factionfriction.core.model.FlagArt;
+import me.danialisntcool.factionfriction.core.model.Letter;
 import me.danialisntcool.factionfriction.core.model.Member;
 import me.danialisntcool.factionfriction.core.model.Rank;
 import me.danialisntcool.factionfriction.core.model.Site;
 import me.danialisntcool.factionfriction.core.war.Siege;
 import me.danialisntcool.factionfriction.core.war.SiegeRecord;
+import me.danialisntcool.factionfriction.core.war.War;
+import me.danialisntcool.factionfriction.core.war.WarRecord;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,6 +25,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -81,6 +85,12 @@ public final class StateStore {
         var sieges = new JsonArray();
         realm.sieges.values().forEach(siege -> sieges.add(siege(siege)));
         root.add("sieges", sieges);
+        var wars = new JsonArray();
+        realm.wars.values().forEach(war -> wars.add(war(war)));
+        root.add("wars", wars);
+        var warLog = new JsonArray();
+        realm.warLog.forEach(record -> warLog.add(record(record)));
+        root.add("warLog", warLog);
         var camps = new JsonArray();
         realm.pendingCamps.forEach((site, faction) -> {
             var entry = site(site);
@@ -121,6 +131,8 @@ public final class StateStore {
         tag.addProperty("activeSeconds", faction.activeSeconds);
         tag.addProperty("wins", faction.wins);
         tag.addProperty("losses", faction.losses);
+        tag.addProperty("bonusLand", faction.bonusLand);
+        tag.addProperty("tableDamage", faction.tableDamage);
         if (faction.table != null) {
             tag.add("table", site(faction.table));
         }
@@ -151,6 +163,9 @@ public final class StateStore {
         var offers = new JsonArray();
         faction.offers.forEach(offer -> offers.add(offer.toString()));
         tag.add("offers", offers);
+        var inbox = new JsonArray();
+        faction.inbox.forEach(letter -> inbox.add(letter(letter)));
+        tag.add("inbox", inbox);
         var land = new JsonObject();
         for (ChunkRef chunk : realm.claims.land(faction.id)) {
             if (!land.has(chunk.world())) {
@@ -163,6 +178,111 @@ public final class StateStore {
         }
         tag.add("land", land);
         return tag;
+    }
+
+    private static void put(JsonObject tag, String key, UUID id) {
+        if (id != null) {
+            tag.addProperty(key, id.toString());
+        }
+    }
+
+    private static UUID maybe(JsonObject tag, String key) {
+        return tag.has(key) ? id(tag, key) : null;
+    }
+
+    private static JsonArray ids(java.util.Collection<UUID> ids) {
+        var tag = new JsonArray();
+        ids.forEach(id -> tag.add(id.toString()));
+        return tag;
+    }
+
+    private static List<UUID> ids(JsonObject tag, String key) {
+        var ids = new java.util.ArrayList<UUID>();
+        tag.getAsJsonArray(key).forEach(id -> ids.add(UUID.fromString(id.getAsString())));
+        return ids;
+    }
+
+    private static JsonObject letter(Letter letter) {
+        var tag = new JsonObject();
+        put(tag, "id", letter.id);
+        tag.addProperty("kind", letter.kind.name());
+        put(tag, "from", letter.from);
+        tag.addProperty("fromName", letter.fromName);
+        put(tag, "to", letter.to);
+        tag.addProperty("toName", letter.toName);
+        tag.addProperty("author", letter.author);
+        tag.addProperty("sentAt", letter.sentAt);
+        tag.addProperty("title", letter.title);
+        tag.addProperty("text", letter.text);
+        var args = new JsonArray();
+        letter.args.forEach(args::add);
+        tag.add("args", args);
+        put(tag, "about", letter.about);
+        tag.addProperty("status", letter.status.name());
+        tag.add("readBy", ids(letter.readBy));
+        return tag;
+    }
+
+    private static Letter readLetter(JsonObject tag) {
+        var args = new java.util.ArrayList<String>();
+        tag.getAsJsonArray("args").forEach(arg -> args.add(arg.getAsString()));
+        var letter = new Letter(id(tag, "id"), Letter.Kind.valueOf(tag.get("kind").getAsString()), maybe(tag, "from"),
+            tag.get("fromName").getAsString(), maybe(tag, "to"), tag.get("toName").getAsString(), tag.get("author").getAsString(),
+            tag.get("sentAt").getAsLong(), tag.get("title").getAsString(), tag.get("text").getAsString(), args, maybe(tag, "about"),
+            Letter.Status.valueOf(tag.get("status").getAsString()));
+        letter.readBy.addAll(ids(tag, "readBy"));
+        return letter;
+    }
+
+    private static JsonObject war(War war) {
+        var tag = new JsonObject();
+        put(tag, "id", war.id);
+        put(tag, "attacker", war.attacker);
+        put(tag, "defender", war.defender);
+        tag.addProperty("reason", war.reason);
+        tag.addProperty("author", war.author);
+        tag.addProperty("declaredAt", war.declaredAt);
+        tag.addProperty("stage", war.stage.name());
+        tag.addProperty("startedAt", war.startedAt);
+        put(tag, "peaceOffer", war.peaceOffer);
+        tag.addProperty("attackWins", war.attackWins);
+        tag.addProperty("defenseWins", war.defenseWins);
+        tag.add("attackAllies", ids(war.attackAllies));
+        tag.add("defendAllies", ids(war.defendAllies));
+        return tag;
+    }
+
+    private static War readWar(JsonObject tag) {
+        var war = new War(id(tag, "id"), id(tag, "attacker"), id(tag, "defender"), tag.get("reason").getAsString(),
+            tag.get("author").getAsString(), tag.get("declaredAt").getAsLong());
+        war.stage = War.Stage.valueOf(tag.get("stage").getAsString());
+        war.startedAt = tag.get("startedAt").getAsLong();
+        war.peaceOffer = maybe(tag, "peaceOffer");
+        war.attackWins = tag.get("attackWins").getAsInt();
+        war.defenseWins = tag.get("defenseWins").getAsInt();
+        war.attackAllies.addAll(ids(tag, "attackAllies"));
+        war.defendAllies.addAll(ids(tag, "defendAllies"));
+        return war;
+    }
+
+    private static JsonObject record(WarRecord record) {
+        var tag = new JsonObject();
+        put(tag, "id", record.id());
+        tag.addProperty("outcome", record.outcome().name());
+        put(tag, "attacker", record.attacker());
+        tag.addProperty("attackerName", record.attackerName());
+        put(tag, "defender", record.defender());
+        tag.addProperty("defenderName", record.defenderName());
+        tag.addProperty("reason", record.reason());
+        tag.addProperty("attackWins", record.attackWins());
+        tag.addProperty("defenseWins", record.defenseWins());
+        tag.addProperty("declaredAt", record.declaredAt());
+        tag.addProperty("endedAt", record.endedAt());
+        return tag;
+    }
+
+    private static JsonArray list(JsonObject tag, String key) {
+        return tag.has(key) ? tag.getAsJsonArray(key) : new JsonArray();
     }
 
     private static JsonObject site(Site site) {
@@ -181,6 +301,7 @@ public final class StateStore {
     private static JsonObject siege(Siege siege) {
         var tag = new JsonObject();
         tag.addProperty("id", siege.id.toString());
+        tag.addProperty("war", siege.war.toString());
         tag.add("camp", site(siege.camp));
         tag.addProperty("targetWorld", siege.target.world());
         tag.addProperty("targetX", siege.target.x());
@@ -227,9 +348,26 @@ public final class StateStore {
             readFaction(element.getAsJsonObject(), realm);
         }
         realm.factions.values().forEach(faction -> faction.offers.removeIf(offer -> !realm.factions.containsKey(offer)));
+        for (JsonElement element : list(root, "wars")) {
+            War war = readWar(element.getAsJsonObject());
+            if (realm.factions.containsKey(war.attacker) && realm.factions.containsKey(war.defender)) {
+                war.attackAllies.retainAll(realm.factions.keySet());
+                war.defendAllies.retainAll(realm.factions.keySet());
+                realm.wars.put(war.id, war);
+            }
+        }
+        for (JsonElement element : list(root, "warLog")) {
+            var tag = element.getAsJsonObject();
+            realm.warLog.addLast(new WarRecord(id(tag, "id"), War.Outcome.valueOf(tag.get("outcome").getAsString()), id(tag, "attacker"),
+                tag.get("attackerName").getAsString(), id(tag, "defender"), tag.get("defenderName").getAsString(), tag.get("reason").getAsString(),
+                tag.get("attackWins").getAsInt(), tag.get("defenseWins").getAsInt(), tag.get("declaredAt").getAsLong(), tag.get("endedAt").getAsLong()));
+        }
         for (JsonElement element : root.getAsJsonArray("sieges")) {
+            if (!element.getAsJsonObject().has("war")) {
+                continue;
+            }
             Siege siege = readSiege(element.getAsJsonObject());
-            if (realm.factions.containsKey(siege.attacker) && siege.defender.equals(realm.claims.owner(siege.target))) {
+            if (realm.wars.containsKey(siege.war) && realm.factions.containsKey(siege.attacker) && siege.defender.equals(realm.claims.owner(siege.target))) {
                 realm.sieges.put(siege.id, siege);
             }
         }
@@ -280,6 +418,9 @@ public final class StateStore {
         faction.activeSeconds = tag.get("activeSeconds").getAsLong();
         faction.wins = tag.get("wins").getAsInt();
         faction.losses = tag.get("losses").getAsInt();
+        faction.bonusLand = tag.has("bonusLand") ? tag.get("bonusLand").getAsInt() : 0;
+        faction.tableDamage = tag.has("tableDamage") ? tag.get("tableDamage").getAsInt() : 0;
+        list(tag, "inbox").forEach(letter -> faction.inbox.addLast(readLetter(letter.getAsJsonObject())));
         faction.table = tag.has("table") ? site(tag.getAsJsonObject("table")) : null;
         for (JsonElement element : tag.getAsJsonArray("ranks")) {
             var entry = element.getAsJsonObject();
@@ -306,7 +447,7 @@ public final class StateStore {
     }
 
     private static Siege readSiege(JsonObject tag) {
-        var siege = new Siege(id(tag, "id"), site(tag.getAsJsonObject("camp")),
+        var siege = new Siege(id(tag, "id"), id(tag, "war"), site(tag.getAsJsonObject("camp")),
             new ChunkRef(tag.get("targetWorld").getAsString(), tag.get("targetX").getAsInt(), tag.get("targetZ").getAsInt()),
             id(tag, "attacker"), id(tag, "defender"), tag.get("startsAt").getAsLong(), tag.get("endsAt").getAsLong(),
             tag.get("goal").getAsInt(), tag.get("breachRadius").getAsInt(), tag.get("combatRadius").getAsInt(),

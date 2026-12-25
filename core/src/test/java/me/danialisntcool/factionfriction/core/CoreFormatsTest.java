@@ -42,7 +42,7 @@ class CoreFormatsTest {
         Path file = folder.resolve("rules.toml");
         var rules = new Rules();
         rules.claimBase.accept("7");
-        rules.capital.accept("CAPTURE");
+        rules.defeat.accept("CAPTURE");
         rules.price.accept("minecraft:iron_ingot=8\nminecraft:gold_ingot=1");
         rules.chatFormat.accept("{flag} \"{tag}\" # {name}");
         rules.save(file);
@@ -82,5 +82,29 @@ class CoreFormatsTest {
         long packed = ChunkRef.pack(-7, -1);
         assertEquals(-7, ChunkRef.unpackX(packed));
         assertEquals(-1, ChunkRef.unpackZ(packed));
+    }
+
+    @Test
+    void outlinesFollowTheBorderAndKeepHoles() {
+        var ring = new java.util.ArrayList<ChunkRef>();
+        for (int x = 0; x < 5; x++) {
+            for (int z = 0; z < 5; z++) {
+                if (x != 2 || z != 2) {
+                    ring.add(new ChunkRef("w", x, z));
+                }
+            }
+        }
+        ring.add(new ChunkRef("w", 5, 5));
+        ring.add(new ChunkRef("other", 9, 9));
+        var plots = me.danialisntcool.factionfriction.core.claim.Outlines.trace(ring, "w");
+        assertEquals(2, plots.size());
+        var big = plots.stream().filter(plot -> !plot.holes().isEmpty()).findFirst().orElseThrow();
+        assertEquals(4, big.edge().size());
+        assertEquals(1, big.holes().size());
+        assertEquals(4, big.holes().get(0).size());
+        var pinched = me.danialisntcool.factionfriction.core.claim.Outlines.trace(List.of(new ChunkRef("w", 0, 0), new ChunkRef("w", 1, 0),
+            new ChunkRef("w", 0, 1), new ChunkRef("w", 0, 2), new ChunkRef("w", 1, 2), new ChunkRef("w", 2, 2), new ChunkRef("w", 2, 1)), "w");
+        assertEquals(1, pinched.size());
+        assertEquals(1, pinched.get(0).holes().size() + (pinched.get(0).edge().size() > 8 ? 1 : 0));
     }
 }

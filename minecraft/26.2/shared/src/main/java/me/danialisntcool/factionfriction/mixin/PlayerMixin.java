@@ -24,8 +24,18 @@ abstract class PlayerMixin {
     private void factionfriction$guardInteract(Entity target, InteractionHand hand, Vec3 where, CallbackInfoReturnable<InteractionResult> result) {
         if (Guard.stopsTouching((Player) (Object) this, target, false)) {
             result.setReturnValue(InteractionResult.FAIL);
+        } else if ((Object) this instanceof ServerPlayer player) {
+            Guard.enter(player, null, null);
         }
     }
+
+    @Inject(method = "interactOn", at = @At("RETURN"))
+    private void factionfriction$finishInteract(Entity target, InteractionHand hand, Vec3 where, CallbackInfoReturnable<InteractionResult> result) {
+        if ((Object) this instanceof ServerPlayer player) {
+            Guard.leave(player);
+        }
+    }
+
     @Inject(method = "mayUseItemAt", at = @At("HEAD"), cancellable = true)
     private void factionfriction$guardItem(BlockPos pos, Direction side, ItemStack stack, CallbackInfoReturnable<Boolean> result) {
         Player player = (Player) (Object) this;
@@ -38,6 +48,15 @@ abstract class PlayerMixin {
     private void factionfriction$guardAttack(Entity target, CallbackInfo info) {
         if (Guard.stopsTouching((Player) (Object) this, target, true)) {
             info.cancel();
+        } else if ((Object) this instanceof ServerPlayer player) {
+            Guard.enter(player, null, null);
+        }
+    }
+
+    @Inject(method = "attack", at = @At("RETURN"))
+    private void factionfriction$finishAttack(Entity target, CallbackInfo info) {
+        if ((Object) this instanceof ServerPlayer player) {
+            Guard.leave(player);
         }
     }
 

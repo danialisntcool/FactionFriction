@@ -26,20 +26,24 @@ public final class CampView extends View {
     public void draw(Ui ui) {
         FactionCard own = state.own();
         int faction = own == null ? 0x8A3B22 : own.color();
-        ui.g.fill(0, 0, ui.width, ui.height, 0x90000000);
+        ui.look.dim(ui);
         ToClient.SiegeView siege = state.sieges().stream().filter(view -> view.camp().equals(camp.site())).findFirst().orElse(null);
-        Rect area = ui.look.sheet(ui, new Rect(0, 0, ui.width, ui.height).center(Math.min(340, ui.width - 12), siege == null ? 196 : 124), faction);
+        Rect area = ui.look.sheet(ui, new Rect(0, 0, ui.width, ui.height).center(Math.min(352, ui.width - 12), siege == null ? 214 : 120), faction);
         ui.text(ui.t("camp.title"), area.x(), area.y() + 1, area.w() - 20, ui.look.heading);
-        if (ui.iconButton("camp:close", new Rect(area.right() - 15, area.y() - 2, 15, 15), "close", ui.t("action.close"), false, true)) {
+        if (ui.iconButton("camp:close", new Rect(area.right() - 11, area.y() - 3, 15, 15), "close", ui.t("action.close"), false, true)) {
             ui.port.close();
         }
         if (siege != null) {
-            WarTab.siege(ui, state, area.below(18), siege);
+            Rect panel = area.inset(0, 20, 0, 0);
+            ui.look.panel(ui, panel);
+            WarTab.siege(ui, state, panel.inset(8), siege);
             return;
         }
-        Rect map = new Rect(area.x(), area.y() + 18, CELL * (REACH * 2 + 1), CELL * (REACH * 2 + 1));
+        int size = CELL * (REACH * 2 + 1);
+        Rect frame = new Rect(area.x(), area.y() + 21, size + 14, size + Look.HEADER + 12);
+        Rect map = ui.look.section(ui, frame, ui.t("camp.map"), "").top(size).left(size);
         grid(ui, map);
-        side(ui, area.inset(map.w() + 12, 18, 0, 0), faction);
+        side(ui, new Rect(frame.right() + Look.GAP, frame.y(), area.right() - frame.right() - Look.GAP, area.bottom() - frame.y()), faction);
     }
 
     private void grid(Ui ui, Rect map) {
@@ -71,29 +75,35 @@ public final class CampView extends View {
         }
     }
 
-    private void side(Ui ui, Rect area, int faction) {
+    private void side(Ui ui, Rect panel, int faction) {
+        Rect area = ui.look.section(ui, panel, ui.t("camp.target"), "");
         if (chosen == null) {
             ui.paragraph(ui.t("camp.none"), area.x(), area.y(), area.w(), ui.look.text);
             return;
         }
         FactionCard defender = state.card(chosen.defender());
         if (defender != null) {
-            ui.flag(defender.texture(), new Rect(area.x(), area.y(), 28, 28), false);
-            ui.text(defender.name(), area.x() + 34, area.y() + 4, area.w() - 34, ui.look.heading);
-            ui.text("X " + chosen.chunk().centerX() + "  Z " + chosen.chunk().centerZ(), area.x() + 34, area.y() + 16, area.w() - 34, ui.look.muted);
+            ui.flag(defender.texture(), new Rect(area.x(), area.y(), 26, 26), false);
+            ui.text(defender.name(), area.x() + 33, area.y() + 4, area.w() - 33, ui.look.heading);
+            ui.text("X " + chosen.chunk().centerX() + "  Z " + chosen.chunk().centerZ(), area.x() + 33, area.y() + 15, area.w() - 33, ui.look.muted);
         }
-        int y = area.y() + 36;
-        if (chosen.problem().isEmpty()) {
-            y = ui.paragraph(ui.t("camp.plan", WarTab.clock(state.rules.prepSeconds.get()), WarTab.clock(state.rules.siegeSeconds.get()),
+        int y = area.y() + 34;
+        if (chosen.problem().isEmpty()) {            y = ui.paragraph(ui.t("camp.plan", WarTab.clock(state.rules.prepSeconds.get()), WarTab.clock(state.rules.siegeSeconds.get()),
                 state.rules.goal.get()), area.x(), y, area.w(), ui.look.text);
         } else {
-            y = ui.paragraph(ui.t("notice." + chosen.problem(), state.rules.claimMax.get()), area.x(), y, area.w(), ui.look.bad);
+            y = ui.paragraph(ui.t("notice." + chosen.problem(), defender == null ? "?" : defender.name()), area.x(), y, area.w(), ui.look.bad);
         }
         if (camp.targets().size() > 1) {
             ui.paragraph(ui.t("camp.choose"), area.x(), y + 4, area.w(), ui.look.muted);
         }
-        if (ui.button("camp:declare", area.base(20), ui.t("camp.declare"), Ui.Tone.DANGER, chosen.problem().isEmpty())) {
-            state.send(new ToServer.Declare(camp.site(), chosen.chunk()));
+        if (chosen.problem().equals("no_war")) {
+            if (ui.button("camp:war", area.base(19), ui.t("war.declare"), Ui.Tone.DANGER, state.can(me.danialisntcool.factionfriction.core.model.Permission.SIEGE))) {
+                FactionSheet.declare(ui, state, chosen.defender());
+            }
+            return;
+        }
+        if (ui.button("camp:declare", area.base(19), ui.t("camp.declare"), Ui.Tone.DANGER, chosen.problem().isEmpty())) {
+            state.send(new ToServer.StartSiege(camp.site(), chosen.chunk()));
             ui.port.close();
         }
     }

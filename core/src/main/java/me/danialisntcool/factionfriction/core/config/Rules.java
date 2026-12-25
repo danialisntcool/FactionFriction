@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 public final class Rules extends Options {
     public enum Tie { DEFENDERS, ATTACKERS, DRAW }
 
-    public enum CapitalFate { COLLAPSE, CAPTURE, LAST_STAND }
+    public enum Defeat { COLLAPSE, CAPTURE }
 
     public enum MapVisibility { EVERYONE, ALLIES, OWN }
 
@@ -63,10 +63,28 @@ public final class Rules extends Options {
     public final Option<List<String>> openBlocks = list("publicBlocks", List.of("minecraft:crafting_table", "minecraft:ender_chest"), ID, "Blocks everyone can use inside claims.");
     public final Option<Boolean> flagLand = toggle("flagsNeedOwnLand", true, "Faction flags can only be placed in your own claims.");
 
-    { section("conflict"); }
-    public final Option<Boolean> sieges = toggle("enabled", true, "Allow sieges.");
-    public final Option<Integer> onlinePercent = number("onlinePercent", 50, 0, 100, "Share of each roster that must be online to declare a siege.");
-    public final Option<Integer> prepSeconds = number("preparationSeconds", 300, 0, 86400, "Seconds between the declaration and the fighting.");
+    { section("war"); }
+    public final Option<Boolean> wars = toggle("enabled", true, "Allow factions to declare war.");
+    public final Option<Boolean> approval = toggle("adminApproval", false, "An operator must approve each declaration before the war begins.");
+    public final Option<Integer> reasonMin = number("reasonMin", 5, 0, 100, "Shortest reason that can be given for a war.");
+    public final Option<Integer> warLimit = number("warsPerFaction", 3, 1, 64, "Wars a faction can lead at once.");
+    public final Option<Integer> graceMinutes = number("graceMinutes", 0, 0, 10080, "Minutes between the start of a war and the first siege.");
+    public final Option<Integer> warDays = number("maxDays", 14, 0, 365, "Days before a war ends in a draw. 0 removes the limit.");
+    public final Option<Integer> tableStrength = number("tableStrength", 1, 1, 100, "Times the enemy must break the Faction Table to win the war.");
+    public final Option<Defeat> defeat = choice("defeat", Defeat.COLLAPSE, "COLLAPSE disbands the faction whose Faction Table is broken. CAPTURE gives the winner the land around it instead.");
+    public final Option<Integer> defeatRadius = number("defeatRadius", 1, 0, 32, "Chunks around the broken Faction Table that go to the winner.");
+    public final Option<Boolean> allyJoin = toggle("alliesCanHelp", true, "Alliances can be asked to join a war.");
+    public final Option<Integer> callMinutes = number("requestMinutes", 1440, 1, 100000, "Minutes an alliance has to answer a request for help.");
+    public final Option<Boolean> surrender = toggle("surrender", true, "The leaders of a war can surrender.");
+    public final Option<Integer> cooldown = number("cooldownMinutes", 60, 0, 100000, "Minutes before the same two factions can go to war again.");
+    public final Option<Integer> lossShield = number("lossShieldMinutes", 60, 0, 100000, "Minutes a faction cannot be attacked after losing a war.");
+    public final Option<Integer> newShield = number("newFactionShieldMinutes", 60, 0, 100000, "Minutes a new faction cannot be attacked.");
+    public final Option<Boolean> broadcast = toggle("announceToEveryone", true, "Announce wars and sieges to the whole server.");
+
+    { section("sieges"); }
+    public final Option<Boolean> sieges = toggle("enabled", true, "Allow sieges during a war.");
+    public final Option<Integer> onlinePercent = number("onlinePercent", 50, 0, 100, "Share of each faction that must be online to start a siege.");
+    public final Option<Integer> prepSeconds = number("preparationSeconds", 300, 0, 86400, "Seconds between starting a siege and the fighting.");
     public final Option<Integer> siegeSeconds = number("durationSeconds", 900, 10, 86400, "Seconds a siege lasts.");
     public final Option<Integer> goal = number("pointsToWin", 15, 1, 10000, "Points that end a siege early.");
     public final Option<Integer> killPoints = number("killPoints", 1, 0, 1000, "Points for a kill inside the combat zone.");
@@ -75,21 +93,20 @@ public final class Rules extends Options {
     public final Option<Integer> holdPoints = number("holdPoints", 1, 0, 1000, "Points for holding the target chunk.");
     public final Option<Integer> campHealth = number("campStrength", 5, 0, 1000, "Times defenders must break the Siege Camp to win. 0 makes it unbreakable.");
     public final Option<Integer> breachRadius = number("breachRadius", 1, 0, 8, "Chunks around the camp where both sides can build and break.");
+    public final Option<Boolean> breachAll = toggle("breachAllLand", false, "Attackers can build and break in all land of the defender during a siege.");
     public final Option<Integer> combatRadius = number("combatRadius", 2, 0, 16, "Chunks around the camp where kills score.");
     public final Option<Boolean> lockZone = toggle("lockCombatZone", true, "Stop outsiders from building and fighting in the combat zone.");
     public final Option<Integer> captureRadius = number("captureRadius", 0, 0, 16, "Defender chunks around the target that change hands with it.");
-    public final Option<Boolean> needBorder = toggle("needSharedBorder", true, "The target must touch the attacker's land.");
+    public final Option<Boolean> needBorder = toggle("needSharedBorder", false, "The target must touch the attacker's land.");
     public final Option<Integer> siegeLimit = number("siegesPerFaction", 1, 1, 64, "Sieges a faction can take part in at once.");
-    public final Option<Boolean> allyJoin = toggle("alliesJoin", true, "Allies can fight and score for the side they support.");
-    public final Option<Integer> cooldown = number("cooldownMinutes", 60, 0, 100000, "Minutes before the same faction can be attacked again by the same attacker.");
-    public final Option<Integer> lossShield = number("lossShieldMinutes", 30, 0, 100000, "Minutes of immunity after losing land.");
-    public final Option<Integer> newShield = number("newFactionShieldMinutes", 60, 0, 100000, "Minutes of immunity for a new faction.");
+    public final Option<Integer> pause = number("pauseMinutes", 10, 0, 100000, "Minutes between two sieges by the same attacker in one war.");
     public final Option<Tie> tie = choice("tie", Tie.DEFENDERS, "Who wins when the score is level at the end.");
-    public final Option<CapitalFate> capital = choice("capital", CapitalFate.COLLAPSE, "COLLAPSE disbands a faction whose Faction Table chunk falls. CAPTURE treats it like other land. LAST_STAND protects it until it is the last claim.");
-    public final Option<Boolean> surrender = toggle("surrender", true, "Either side can surrender.");
-    public final Option<Boolean> broadcast = toggle("announceToEveryone", true, "Announce sieges to the whole server.");
     public final Option<Boolean> glow = toggle("teammateGlow", true, "Teammates glow in the faction color during a siege.");
 
+    { section("messages"); }
+    public final Option<Integer> inboxLimit = number("inboxLimit", 100, 10, 1000, "Messages kept in the inbox of a faction.");
+    public final Option<Boolean> letters = toggle("betweenFactions", true, "Factions can send messages to each other.");
+    public final Option<Integer> letterPause = number("cooldownSeconds", 5, 0, 3600, "Seconds between two messages from the same player.");
     { section("names"); }
     public final Option<Boolean> chatNames = toggle("chat", true, "Show faction flags and colors in chat.");
     public final Option<Boolean> headNames = toggle("aboveHeads", true, "Show faction flags and colors above players.");
@@ -105,5 +122,8 @@ public final class Rules extends Options {
     public final Option<Boolean> shipsOutside = toggle("protectShipsOutsideClaims", false, "Create Aeronautics ships stay protected by their own faction outside claims.");
     public final Option<Boolean> switchyProfiles = toggle("switchyProfiles", true, "Each Switchy profile has its own faction membership.");
     public final Option<Boolean> blueMap = toggle("blueMap", true, "Show claims and Faction Tables on BlueMap.");
+    public final Option<Boolean> squaremap = toggle("squaremap", true, "Show claims and Faction Tables on squaremap.");
+    public final Option<Boolean> pl3xMap = toggle("pl3xMap", true, "Show claims and Faction Tables on Pl3xMap.");
+    public final Option<Boolean> dynmap = toggle("dynmap", true, "Show claims and Faction Tables on Dynmap.");
     public final Option<Boolean> friendlyServants = toggle("friendlyServants", true, "Pets, Goety servants and Superb Warfare targeting treat faction members and allies as friends.");
 }

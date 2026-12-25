@@ -33,7 +33,7 @@ public final class Ui {
     public final ClientPort port;
     public final Prefs prefs;
     public Canvas g;
-    public Look look;
+    public final Look look = Look.STANDARD;
     public int width;
     public int height;
     public int mouseX;
@@ -58,6 +58,10 @@ public final class Ui {
     private int captureY;
     private double captureScroll;
     private boolean live = true;
+    private static final int MENU_INSET = 26;
+    private static final int CHOICE_PADDING = 14;
+
+    private final long openedAt = System.currentTimeMillis();
     private Overlay overlay;
     private View owner;
     private String tip;
@@ -99,7 +103,6 @@ public final class Ui {
         height = screenHeight;
         mouseX = x;
         mouseY = y;
-        look = Look.of(prefs.look.get());
         owner = view;
         pump();
         tip = null;
@@ -108,7 +111,7 @@ public final class Ui {
         live = shown == null;
         view.draw(this);
         g.raise();
-        Hud.toasts(g, state, width, height);
+        Hud.notices(g, state, width, height, MENU_INSET, openedAt);
         if (shown != null) {
             g.raise();
             g.fill(0, 0, width, height, 0x90000000);
@@ -338,36 +341,180 @@ public final class Ui {
     }
 
     public void text(String text, int x, int y, int color) {
-        g.text(text, x, y, color, look.shadow);
+        g.text(text, x, y, color, false);
     }
 
     public void text(String text, int x, int y, int room, int color) {
-        g.text(fit(text, room), x, y, color, look.shadow);
+        g.text(fit(text, room), x, y, color, false);
     }
 
     public void textEnd(String text, int right, int y, int color) {
-        g.text(text, right - g.textWidth(text), y, color, look.shadow);
+        g.text(text, right - g.textWidth(text), y, color, false);
     }
 
     public void textCenter(String text, Rect area, int color) {
         String shown = fit(text, area.w());
-        g.text(shown, area.x() + (area.w() - g.textWidth(shown)) / 2, area.y() + (area.h() - 8) / 2 + (area.h() - 8 & 1), color, look.shadow);
+        g.text(shown, area.x() + (area.w() - g.textWidth(shown)) / 2, area.y() + (area.h() - 8) / 2 + (area.h() - 8 & 1), color, false);
+    }
+
+    private List<int[]> breaks(String text, int room) {
+        var lines = new ArrayList<int[]>();
+        int start = 0;
+        while (true) {
+            int stop = text.indexOf('\n', start);
+            int end = stop < 0 ? text.length() : stop;
+            int from = start;
+            while (from < end && g.textWidth(text.substring(from, end)) > room) {
+                int next = from;
+                int space = -1;
+                while (next < end) {
+                    int after = text.offsetByCodePoints(next, 1);
+                    if (g.textWidth(text.substring(from, after)) > room) {
+                        break;
+                    }
+                    space = text.charAt(next) == ' ' ? after : space;
+                    next = after;
+                }
+                int cut = space > from ? space : Math.max(next, text.offsetByCodePoints(from, 1));
+                lines.add(new int[] {from, cut});
+                from = cut;
+            }
+            lines.add(new int[] {from, end});
+            if (stop < 0) {
+                return lines;
+            }
+            start = stop + 1;
+        }
     }
 
     public List<String> wrap(String text, int room) {
-        var lines = new ArrayList<String>();
-        var line = new StringBuilder();
-        for (String word : text.split(" ")) {
-            if (line.length() > 0 && g.textWidth(line + " " + word) > room) {
-                lines.add(line.toString());
-                line.setLength(0);
-            }
-            line.append(line.length() == 0 ? "" : " ").append(word);
-        }
-        lines.add(line.toString());
-        return lines;
+        return breaks(text, Math.max(8, room)).stream().map(line -> text.substring(line[0], line[1]).stripTrailing()).toList();
     }
 
+    public void fact(Rect area, String label, String value) {
+        text(label, area.x(), area.y(), area.w() * 3 / 5, look.muted);
+        int from = area.x() + Math.min(g.textWidth(label), area.w() * 3 / 5) + 4;
+        String shown = fit(value, area.right() - from - 2);
+        int to = area.right() - g.textWidth(shown);
+        g.text(shown, to, area.y(), look.text, false);
+        for (int x = from + 1; x < to - 4; x += 4) {
+            g.fill(x, area.y() + 6, 1, 1, look.line);
+        }
+    }
+
+    public String fitted(String text, int limit) {
+        return text.length() > limit ? text.substring(0, limit) : text;
+    }
+
+    public int choice(String id, int right, int y, String label, Tone tone, boolean enabled, Runnable action) {
+        return choice(id, right, y, Integer.MAX_VALUE, label, tone, enabled, action);
+    }
+
+    public int choice(String id, int right, int y, int widest, String label, Tone tone, boolean enabled, Runnable action) {
+        int width = Math.min(widest, g.textWidth(label) + CHOICE_PADDING);
+        if (button(id, new Rect(right - width, y, width, 17), label, tone, enabled)) {
+            action.run();
+        }
+        return right - width - 3;
+    }
+
+    public int widestChoice(int room, String... labels) {
+        int gaps = 3 * (labels.length - 1);
+        int needed = gaps;
+        for (String label : labels) {
+            needed += g.textWidth(label) + CHOICE_PADDING;
+        }
+        return needed <= room ? room : (room - gaps) / labels.length;
+    }
+
+    public boolean area(String name, Rect area, Field field, String hint) {
+        String id = "field:" + name;
+        boolean focused = reach(id, area);
+        String before = field.get();
+        int cursor = field.cursor;
+        Rect inner = area.inset(5, 4, 9, 4);
+        var lines = breaks(before, inner.w());
+        int offset = (int) Math.round(scrolls.getOrDefault(id, 0.0));
+        if (pressed(inner, 0)) {
+            focus = id;
+            focused = true;
+            field.move(indexAt(field.get(), lines, mouseX - inner.x(), mouseY - inner.y() + offset), false);
+            capture = id;
+            captureX = mouseX;
+            captureY = mouseY;
+        } else if (holding(id)) {
+            field.move(indexAt(field.get(), lines, mouseX - inner.x(), mouseY - inner.y() + offset), true);
+        }
+        if (focused) {
+            int row = rowOf(lines, field.cursor);
+            int column = g.textWidth(field.get().substring(lines.get(row)[0], field.cursor));
+            if (take(Keys.UP)) {
+                field.move(indexAt(field.get(), lines, column, (row - 1) * 10), false);
+            } else if (take(Keys.DOWN)) {
+                field.move(indexAt(field.get(), lines, column, (row + 1) * 10), false);
+            }
+            if (take(Keys.ENTER) || take(Keys.PAD_ENTER)) {
+                field.insert("\n");
+            }
+            edit(field);
+        }
+        lines = breaks(field.get(), inner.w());
+        int row = rowOf(lines, field.cursor);
+        if (cursor != field.cursor) {
+            double top = scrolls.getOrDefault(id, 0.0);
+            scrolls.put(id, Math.max(row * 10 - inner.h() + 10, Math.min(top, row * 10)) * 1.0);
+        }
+        look.field(this, area, focused, true);
+        offset = scrollArea(id, area.inset(1, 2, 1, 2), lines.size() * 10 + 4);
+        clip(inner.inset(0, -1, 0, -1));
+        if (field.get().isEmpty() && !focused) {
+            int y = inner.y();
+            for (String line : wrap(hint, inner.w())) {
+                g.text(line, inner.x(), y, look.fieldHint, false);
+                y += 10;
+            }
+        }
+        int low = Math.min(field.cursor, field.anchor);
+        int high = Math.max(field.cursor, field.anchor);
+        for (int i = 0; i < lines.size(); i++) {
+            int[] line = lines.get(i);
+            int y = inner.y() + i * 10 - offset;
+            String shown = field.get().substring(line[0], line[1]);
+            if (focused && low < high && high > line[0] && low < line[1]) {
+                int from = g.textWidth(field.get().substring(line[0], Math.max(low, line[0])));
+                int to = g.textWidth(field.get().substring(line[0], Math.min(high, line[1])));
+                g.fill(inner.x() + from, y - 1, to - from, 10, 0x803A6EA5);
+            }
+            g.text(shown, inner.x(), y, look.fieldText, false);
+            if (focused && i == row && System.currentTimeMillis() / 500 % 2 == 0) {
+                g.fill(inner.x() + g.textWidth(field.get().substring(line[0], field.cursor)), y - 1, 1, 10, look.fieldText);
+            }
+        }
+        unclip();
+        return !before.equals(field.get());
+    }
+
+    private static int rowOf(List<int[]> lines, int cursor) {
+        for (int i = lines.size() - 1; i > 0; i--) {
+            if (cursor >= lines.get(i)[0]) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private int indexAt(String text, List<int[]> lines, int x, int y) {
+        int[] line = lines.get(Math.max(0, Math.min(lines.size() - 1, Math.floorDiv(y, 10))));
+        int at = line[0];
+        while (at < line[1]) {
+            int next = text.offsetByCodePoints(at, 1);
+            if ((g.textWidth(text.substring(line[0], at)) + g.textWidth(text.substring(line[0], next))) / 2 > x) {
+                break;
+            }
+            at = next;
+        }
+        return at == line[1] && at > line[0] && at < text.length() && text.charAt(at) != '\n' ? at - 1 : at;
+    }
     public int paragraph(String text, int x, int y, int room, int color) {
         for (String line : wrap(text, room)) {
             text(line, x, y, room, color);
@@ -432,7 +579,7 @@ public final class Ui {
         }
         result = Math.max(min, Math.min(max, Math.round((result - min) / step) * step + min));
         look.slider(this, area, (result - min) / (max - min), hover(area) || holding(id));
-        textCenter(label, area.inset(4, 0, 4, 0), look.sliderText);
+        textCenter(label, area.inset(4, 0, 4, 0), look.heading);
         ring(id, area);
         return result;
     }
@@ -537,6 +684,10 @@ public final class Ui {
             }
         }
         return true;
+    }
+
+    public static int across(Rect list, int content) {
+        return list.w() - (content > list.h() ? 5 : 0);
     }
 
     public int scrollArea(String id, Rect area, int content) {

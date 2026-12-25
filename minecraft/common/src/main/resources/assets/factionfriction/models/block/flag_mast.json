@@ -13,14 +13,14 @@
     {
       "name": "Timber shaft",
       "from": [
-        7,
+        6.5,
         0,
-        7
+        6.5
       ],
       "to": [
-        9,
+        9.5,
         16,
-        9
+        9.5
       ],
       "rotation": {
         "angle": 0,

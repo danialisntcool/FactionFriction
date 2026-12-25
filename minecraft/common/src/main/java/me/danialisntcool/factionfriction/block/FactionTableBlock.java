@@ -1,7 +1,6 @@
 package me.danialisntcool.factionfriction.block;
 
 import me.danialisntcool.factionfriction.FactionMod;
-import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.server.Guard;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,9 +17,11 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class FactionTableBlock extends ModBlock {
-    private static final VoxelShape FOOT = Shapes.or(Block.box(2, 0, 2, 14, 2, 14), Block.box(5, 2, 5, 11, 9, 11));
-    private static final VoxelShape ALONG_Z = Shapes.or(FOOT, Block.box(1, 8, 3, 15, 13, 13));
-    private static final VoxelShape ALONG_X = Shapes.or(FOOT, Block.box(3, 8, 1, 13, 13, 15));
+    private static final VoxelShape FOOT = Shapes.or(Block.box(0, 0, 0, 16, 3, 16), Block.box(3, 3, 3, 13, 9, 13));
+    private static final VoxelShape NORTH = Shapes.or(FOOT, Block.box(0, 8, 0, 16, 11, 5), Block.box(0, 9, 5, 16, 14, 11), Block.box(0, 11, 11, 16, 16, 16));
+    private static final VoxelShape SOUTH = Shapes.or(FOOT, Block.box(0, 8, 11, 16, 11, 16), Block.box(0, 9, 5, 16, 14, 11), Block.box(0, 11, 0, 16, 16, 5));
+    private static final VoxelShape WEST = Shapes.or(FOOT, Block.box(0, 8, 0, 5, 11, 16), Block.box(5, 9, 0, 11, 14, 16), Block.box(11, 11, 0, 16, 16, 16));
+    private static final VoxelShape EAST = Shapes.or(FOOT, Block.box(11, 8, 0, 16, 11, 16), Block.box(5, 9, 0, 11, 14, 16), Block.box(0, 11, 0, 5, 16, 16));
 
     public FactionTableBlock(Properties properties) {
         super(properties);
@@ -31,9 +32,7 @@ public final class FactionTableBlock extends ModBlock {
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         if (context.getPlayer() instanceof ServerPlayer player && FactionMod.server() != null) {
             var actor = FactionMod.bridge().describe(player);
-            String problem = FactionMod.server().territory.tableProblem(actor, Guard.site(context.getLevel(), context.getClickedPos()));
-            if (problem != null) {
-                FactionMod.server().sync.deny(actor, problem);
+            if (!FactionMod.server().territory.canPlaceTable(actor, Guard.site(context.getLevel(), context.getClickedPos()))) {
                 return null;
             }
         }
@@ -62,12 +61,17 @@ public final class FactionTableBlock extends ModBlock {
     @Override
     protected void used(Level level, BlockPos pos, Player player) {
         if (player instanceof ServerPlayer user && FactionMod.server() != null) {
-            FactionMod.server().sync.open(user.getUUID(), ToClient.Page.MENU);
+            FactionMod.server().territory.useTable(FactionMod.bridge().describe(user), Guard.site(level, pos));
         }
     }
 
     @Override
     protected VoxelShape outline(BlockState state) {
-        return state.getValue(FACING).getAxis() == Direction.Axis.X ? ALONG_X : ALONG_Z;
+        return switch (state.getValue(FACING)) {
+            case SOUTH -> SOUTH;
+            case WEST -> WEST;
+            case EAST -> EAST;
+            default -> NORTH;
+        };
     }
 }

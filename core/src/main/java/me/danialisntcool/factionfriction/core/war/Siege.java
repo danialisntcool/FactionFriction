@@ -13,6 +13,7 @@ public final class Siege {
     public enum Outcome { ATTACKERS, DEFENDERS, CANCELLED }
 
     public final UUID id;
+    public final UUID war;
     public final Site camp;
     public final ChunkRef target;
     public final UUID attacker;
@@ -31,9 +32,10 @@ public final class Siege {
     public boolean started;
     public final Map<String, Long> recentKills = new HashMap<>();
 
-    public Siege(UUID id, Site camp, ChunkRef target, UUID attacker, UUID defender, long startsAt, long endsAt,
+    public Siege(UUID id, UUID war, Site camp, ChunkRef target, UUID attacker, UUID defender, long startsAt, long endsAt,
                  int goal, int breachRadius, int combatRadius, int campStrength) {
         this.id = id;
+        this.war = war;
         this.camp = camp;
         this.target = target;
         this.attacker = attacker;

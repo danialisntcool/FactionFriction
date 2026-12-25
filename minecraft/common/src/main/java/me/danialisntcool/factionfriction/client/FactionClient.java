@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import me.danialisntcool.factionfriction.FactionMod;
 import me.danialisntcool.factionfriction.Platform;
 import me.danialisntcool.factionfriction.compat.ClientCompat;
+import me.danialisntcool.factionfriction.compat.Minimaps;
 import me.danialisntcool.factionfriction.core.ModInfo;
 import me.danialisntcool.factionfriction.core.client.ClientState;
 import me.danialisntcool.factionfriction.core.client.FactionCard;
@@ -12,6 +13,7 @@ import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.ui.Canvas;
 import me.danialisntcool.factionfriction.core.ui.Hud;
 import me.danialisntcool.factionfriction.core.ui.MainView;
+import me.danialisntcool.factionfriction.mc.Mc;
 import me.danialisntcool.factionfriction.mc.McClient;
 import me.danialisntcool.factionfriction.server.NameTags;
 import net.minecraft.client.KeyMapping;
@@ -26,10 +28,12 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 public final class FactionClient {
-    private static final int KEY_F = 70;
+    private static final int KEY_G = 71;
+    private static final int EFFECT_ROW = 26;
 
     private static KeyMapping menuKey;
     private static KeyMapping mapKey;
+    private static KeyMapping inboxKey;
     private static ClientState state;
     private static Consumer<byte[]> sender;
 
@@ -49,10 +53,11 @@ public final class FactionClient {
 
     public static KeyMapping[] keys() {
         if (menuKey == null) {
-            menuKey = McClient.key("key.factionfriction.menu", KEY_F);
+            menuKey = McClient.key("key.factionfriction.open", KEY_G);
+            inboxKey = McClient.key("key.factionfriction.inbox", InputConstants.UNKNOWN.getValue());
             mapKey = McClient.key("key.factionfriction.map", InputConstants.UNKNOWN.getValue());
         }
-        return new KeyMapping[] {menuKey, mapKey};
+        return new KeyMapping[] {menuKey, mapKey, inboxKey};
     }
 
     private static Path prefsFile() {
@@ -99,38 +104,51 @@ public final class FactionClient {
         }
         state.tick();
         ClientCompat.tick();
+        Borders.tick(state, minecraft);
         while (menuKey.consumeClick()) {
             open(MainView.Tab.OVERVIEW);
         }
         while (mapKey.consumeClick()) {
             open(MainView.Tab.LAND);
         }
-    }
-
-    public static void drawHud(Canvas canvas, int width, int height) {
-        if (state != null) {
-            Hud.draw(canvas, state, width, height, Minecraft.getInstance().options.keyPlayerList.isDown());
+        while (inboxKey.consumeClick()) {
+            open(MainView.Tab.INBOX);
         }
     }
 
+    public static void drawHud(Canvas canvas, int width, int height) {
+        if (state != null && !(McClient.screen() instanceof FactionScreen)) {
+            int inset = state.toasts.isEmpty() ? 0 : Math.max(effects(), Minimaps.inset(state.prefs.noticeCorner.get(), width, height));
+            Hud.draw(canvas, state, width, height, Minecraft.getInstance().options.keyPlayerList.isDown(), inset);
+        }
+    }
+
+    private static int effects() {
+        var player = Minecraft.getInstance().player;
+        if (player == null || state.prefs.noticeCorner.get() != Prefs.Corner.TOP_RIGHT) {
+            return 0;
+        }
+        int rows = 0;
+        for (var effect : player.getActiveEffects()) {
+            if (effect.showIcon()) {
+                rows |= Mc.beneficial(effect) ? 1 : 3;
+            }
+        }
+        return Integer.bitCount(rows) * EFFECT_ROW;
+    }
+
     public static void open(MainView.Tab tab) {
-        if (state.connected()) {
-            state.port.show(new MainView(state, tab));
-        } else {
+        if (!state.connected()) {
             McClient.chat(Component.translatable("factionfriction.menu.unavailable"));
+        } else if (state.own() == null && state.self().invites().isEmpty()) {
+            state.tell("found_first", ToClient.Tone.INFO);
+        } else {
+            state.port.show(new MainView(state, tab));
         }
     }
 
     public static boolean menuKey(InputConstants.Key key) {
         return menuKey != null && !menuKey.isUnbound() && menuKey.saveString().equals(key.getName());
-    }
-
-    public static boolean claimKey(InputConstants.Key key) {
-        if (state == null || !menuKey(key) || McClient.screen() != null || Minecraft.getInstance().player == null) {
-            return false;
-        }
-        open(MainView.Tab.OVERVIEW);
-        return true;
     }
 
     public static Component headName(Player player, Component name) {
@@ -148,7 +166,7 @@ public final class FactionClient {
             return name;
         }
         return NameTags.decorate(format, new NameTags.Badge(card.id().toString(), card.tag(), card.name(), card.color(),
-            identity.rank(), identity.rankColor()), name);
+            state.rankName(identity.rank()), identity.rankColor()), name);
     }
 
     public static boolean glows(Entity entity) {

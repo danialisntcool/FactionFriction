@@ -39,10 +39,17 @@ public final class Protection {
     private Boolean siegeVerdict(UUID own, UUID owner, ChunkRef chunk) {
         long now = server.port.ticks();
         for (Siege siege : server.realm.sieges.values()) {
-            if (!siege.active(now) || !siege.inCombat(chunk)) {
+            if (!siege.active(now)) {
                 continue;
             }
-            boolean fighting = server.conflict.side(siege, own) != null;
+            UUID side = server.conflict.side(siege, own);
+            if (server.rules.breachAll.get() && siege.attacker.equals(side) && siege.defender.equals(owner)) {
+                return true;
+            }
+            if (!siege.inCombat(chunk)) {
+                continue;
+            }
+            boolean fighting = side != null;
             if (fighting && siege.inBreach(chunk) && (owner == null || siege.involves(owner))) {
                 return true;
             }

@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
@@ -63,22 +64,18 @@ public final class FactionMod {
         Compat.serverStarted(minecraft);
     }
 
-    private static void loadRules(Rules rules) throws IOException {
+    private static List<String> loadRules(Rules rules) throws IOException {
         var problems = rules.load(rulesFile());
         if (!problems.isEmpty()) {
             LOGGER.warn("Using defaults for invalid values in {}: {}", rulesFile(), String.join(", ", problems));
         }
+        return problems;
     }
 
-    public static boolean reloadRules() {
-        try {
-            loadRules(server.rules);
-            server.rulesChanged();
-            return true;
-        } catch (IOException failed) {
-            LOGGER.error("Could not read {}", rulesFile(), failed);
-            return false;
-        }
+    public static List<String> reloadRules() throws IOException {
+        List<String> problems = loadRules(server.rules);
+        server.rulesChanged();
+        return problems;
     }
 
     public static void saveRules() {
@@ -93,7 +90,7 @@ public final class FactionMod {
         if (server == null) {
             return;
         }
-        Guard.acting(null);
+        Guard.resetActions();
         for (int waiting = later.size(); waiting > 0; waiting--) {
             later.poll().run();
         }
@@ -165,6 +162,7 @@ public final class FactionMod {
         }
         try {
             server.handle(player.getUUID(), ToServer.decode(payload));
+            server.sync.flush();
         } catch (IllegalArgumentException malformed) {
             LOGGER.warn("Ignoring a malformed faction message from {}", player.getScoreboardName(), malformed);
         }

@@ -22,7 +22,10 @@ public final class FactionServer {
     public final Realm realm;
     public final Sync sync;
     public final Membership membership;
-    public final Diplomacy diplomacy;
+    public final Alliances alliances;
+    public final Mail mail;
+    public final Wars wars;
+    public final Admin admin;
     public final Territory territory;
     public final Conflict conflict;
     public final Protection protection;
@@ -36,7 +39,10 @@ public final class FactionServer {
         this.realm = realm;
         this.sync = new Sync(this);
         this.membership = new Membership(this);
-        this.diplomacy = new Diplomacy(this);
+        this.alliances = new Alliances(this);
+        this.mail = new Mail(this);
+        this.wars = new Wars(this);
+        this.admin = new Admin(this);
         this.territory = new Territory(this);
         this.conflict = new Conflict(this);
         this.protection = new Protection(this);
@@ -85,6 +91,7 @@ public final class FactionServer {
 
     public void tick() {
         if (port.ticks() % TICKS_PER_SECOND == 0) {
+            sync.operatorsChanged();
             second();
         }
         sync.flush();
@@ -92,6 +99,7 @@ public final class FactionServer {
 
     private void second() {
         membership.expireInvites();
+        wars.second();
         conflict.second();
         var active = new HashSet<UUID>();
         for (Actor actor : port.online()) {
@@ -125,7 +133,7 @@ public final class FactionServer {
                 joined(account);
             }
         } else if (message instanceof ToServer.Create it) {
-            membership.create(actor, it.name(), it.tag(), it.color(), it.flag());
+            membership.create(actor, it.table(), it.name(), it.tag(), it.color(), it.flag());
         } else if (message instanceof ToServer.Edit it) {
             membership.edit(actor, it.name(), it.tag(), it.motto(), it.color(), it.flag());
         } else if (message instanceof ToServer.Disband it) {
@@ -148,12 +156,26 @@ public final class FactionServer {
             membership.transfer(actor, it.member());
         } else if (message instanceof ToServer.Land it) {
             territory.change(actor, it.action(), it.world(), it.chunks());
-        } else if (message instanceof ToServer.Pact it) {
-            diplomacy.change(actor, it.faction(), it.action());
-        } else if (message instanceof ToServer.Declare it) {
-            conflict.declare(actor, it.camp(), it.target());
-        } else if (message instanceof ToServer.Surrender it) {
-            conflict.surrender(actor, it.siege());
+        } else if (message instanceof ToServer.Alliance it) {
+            alliances.change(actor, it.faction(), it.action());
+        } else if (message instanceof ToServer.DeclareWar it) {
+            wars.declare(actor, it.faction(), it.reason());
+        } else if (message instanceof ToServer.WarOrder it) {
+            wars.order(actor, it.war(), it.action());
+        } else if (message instanceof ToServer.StartSiege it) {
+            conflict.startSiege(actor, it.camp(), it.target());
+        } else if (message instanceof ToServer.SendLetter it) {
+            mail.write(actor, it.faction(), it.title(), it.text());
+        } else if (message instanceof ToServer.AnswerLetter it) {
+            mail.answer(actor, it.letter(), it.accept());
+        } else if (message instanceof ToServer.ReadLetter it) {
+            mail.read(actor, it.letter());
+        } else if (message instanceof ToServer.DeleteLetter it) {
+            mail.delete(actor, it.letter());
+        } else if (message instanceof ToServer.Admin it) {
+            admin.run(actor, it);
+        } else if (message instanceof ToServer.AdminLand it) {
+            admin.land(actor, it.faction(), it.world(), it.chunks());
         } else if (message instanceof ToServer.SetRule it) {
             setRule(actor, it.path(), it.value());
         }

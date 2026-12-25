@@ -22,8 +22,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class FlagBlock extends ModBlock implements EntityBlock {
     public static final int HEIGHT = 5;
     public static final IntegerProperty PART = IntegerProperty.create("part", 0, HEIGHT - 1);
-    private static final VoxelShape BASE = Shapes.or(Block.box(3, 0, 3, 13, 3, 13), Block.box(7, 3, 7, 9, 16, 9));
-    private static final VoxelShape MAST = Block.box(7, 0, 7, 9, 16, 9);
+    private static final VoxelShape BASE = Shapes.or(Block.box(0, 0, 0, 16, 4, 16), Block.box(6.5, 4, 6.5, 9.5, 16, 9.5));
+    private static final VoxelShape MAST = Block.box(6.5, 0, 6.5, 9.5, 16, 9.5);
 
     public FlagBlock(Properties properties) {
         super(properties);

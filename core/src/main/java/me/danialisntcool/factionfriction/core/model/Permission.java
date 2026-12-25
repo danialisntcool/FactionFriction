@@ -15,7 +15,8 @@ public enum Permission {
     EDIT_FACTION,
     DIPLOMACY,
     SIEGE,
-    MACHINES;
+    MACHINES,
+    MESSAGES;
 
     public static final int ALL = (1 << values().length) - 1;
 

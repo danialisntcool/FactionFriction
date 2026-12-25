@@ -28,15 +28,19 @@ public final class ClientCompat {
 
     public static void start() {
         Compat.clientFriends(ClientCompat::friends);
-        attach("xaeroworldmap", () -> maps.add(XaeroMapLink::refresh));
+        attach("xaeroworldmap", () -> maps.add(new XaeroMapLink()));
         attach("xaerominimap", () -> maps.add(XaeroMinimapLink::refresh));
         attach("journeymap", () -> maps.add(JourneyMapLink.live()));
+        attach("voxelmap", () -> maps.add(new VoxelMapLink()));
         FactionClient.state().land.listen(ClientCompat::changed);
     }
 
     private static void attach(String mod, Runnable link) {
         if (Platform.get().loaded(mod)) {
             Compat.install(mod, link);
+            if (!mod.equals("xaeroworldmap")) {
+                Minimaps.add(mod);
+            }
         }
     }
 

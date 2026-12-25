@@ -15,14 +15,14 @@ abstract class VehicleCollisionMixin {
     @Inject(method = "collideBlocks", at = @At("HEAD"), remap = false)
     private static void factionfriction$driving(@Coerce Entity vehicle, CallbackInfo info) {
         if (!vehicle.level().isClientSide()) {
-            Guard.acting(vehicle);
+            Guard.enter(vehicle, null, null);
         }
     }
 
     @Inject(method = "collideBlocks", at = @At("RETURN"), remap = false)
     private static void factionfriction$stopped(@Coerce Entity vehicle, CallbackInfo info) {
         if (!vehicle.level().isClientSide()) {
-            Guard.acting(null);
+            Guard.leave(vehicle);
         }
     }
 }

@@ -30,4 +30,12 @@ public interface ServerPort {
     boolean charge(UUID account, List<String> price, int times);
 
     void rulesChanged();
+
+    boolean tableStands(Site site);
+
+    boolean toggleBypass(UUID account);
+
+    void visit(UUID account, Site site);
+
+    void audit(String text);
 }

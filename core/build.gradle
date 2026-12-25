@@ -23,7 +23,7 @@ tasks.named('test') {
     useJUnitPlatform()
     maxHeapSize = '512m'
     systemProperty 'java.awt.headless', 'true'
-    def language = rootProject.file('minecraft/common/src/main/resources/assets/factionfriction/lang/en_us.json')
-    inputs.file language
+    def language = rootProject.file("minecraft/common/src/main/resources/assets/factionfriction/lang/${providers.gradleProperty('lang').getOrElse('en_us')}.json")
+    inputs.dir language.parentFile
     systemProperty 'ff.lang', language.path
 }

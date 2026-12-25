@@ -26,6 +26,10 @@ final class SmokeShim {
         block.setPlacedBy(player.level(), pos, state, player, new net.minecraft.world.item.ItemStack(block));
     }
 
+    static void allowCommands(ServerPlayer player) {
+        player.level().getServer().getPlayerList().op(player.nameAndId());
+    }
+
     static void tabList(boolean shown) {
         Minecraft.getInstance().options.keyPlayerList.setDown(shown);
     }

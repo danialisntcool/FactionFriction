@@ -98,6 +98,32 @@ public final class ServerBridge implements ServerPort {
     }
 
     @Override
+    public boolean tableStands(Site site) {
+        var level = Mc.level(minecraft, site.world());
+        var pos = new BlockPos(site.x(), site.y(), site.z());
+        return level != null && level.hasChunkAt(pos) && level.getBlockState(pos).is(ModContent.table());
+    }
+
+    @Override
+    public boolean toggleBypass(UUID account) {
+        return FactionMod.toggleBypass(account);
+    }
+
+    @Override
+    public void visit(UUID account, Site site) {
+        ServerPlayer player = minecraft.getPlayerList().getPlayer(account);
+        var level = Mc.level(minecraft, site.world());
+        if (player != null && level != null) {
+            Mc.teleport(player, level, site.x() + 0.5, site.y() + 1, site.z() + 0.5);
+        }
+    }
+
+    @Override
+    public void audit(String text) {
+        FactionMod.LOGGER.info("{}", text);
+    }
+
+    @Override
     public void clearCamp(Site site) {
         if (camp(site) == CampState.STANDING) {
             Mc.level(minecraft, site.world()).setBlock(new BlockPos(site.x(), site.y(), site.z()),

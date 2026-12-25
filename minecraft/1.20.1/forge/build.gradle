@@ -24,6 +24,7 @@ mixin {
     add sourceSets.main, 'factionfriction.refmap.json'
     config 'factionfriction.mixins.json'
     config 'factionfriction.compat.mixins.json'
+    config 'factionfriction.packets.mixins.json'
 }
 
 dependencies {
@@ -31,5 +32,5 @@ dependencies {
 }
 
 tasks.named('jar', Jar) {
-    manifest.attributes('MixinConfigs': 'factionfriction.mixins.json,factionfriction.compat.mixins.json')
+    manifest.attributes('MixinConfigs': 'factionfriction.mixins.json,factionfriction.compat.mixins.json,factionfriction.packets.mixins.json')
 }

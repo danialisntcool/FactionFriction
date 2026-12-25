@@ -9,7 +9,7 @@ import me.danialisntcool.factionfriction.core.model.Site;
 import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.net.ToServer;
 import me.danialisntcool.factionfriction.core.net.ToServer.LandAction;
-import me.danialisntcool.factionfriction.core.net.ToServer.PactAction;
+import me.danialisntcool.factionfriction.core.net.ToServer.AllyAction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,7 +40,7 @@ class FactionServerTest {
     }
 
     private Faction found(Actor actor, String name) {
-        return server.membership.create(actor, name, "", 0x336699, new byte[0]);
+        return server.membership.create(actor, port.table(actor), name, "", 0x336699, new byte[0]);
     }
 
     private static ChunkRef at(int x, int z) {
@@ -66,11 +66,11 @@ class FactionServerTest {
 
     private Site siege() {
         found(ada, "Iron Pact");
-        found(bea, "Red Dawn");
-        assertEquals(1, claim(ada, 0, 0));
+        bea = port.move(bea, 2, 0);
+        Faction red = found(bea, "Red Dawn");
         assertEquals(1, claim(bea, 1, 0));
-        ada = port.move(ada, 0, 0);
         bea = port.move(bea, 1, 0);
+        assertTrue(server.wars.declare(ada, red.id, "A broken promise"));
         var camp = new Site(FakePort.WORLD, 8, 64, 8);
         port.camps.add(camp);
         server.conflict.campPlaced(ada, camp);
@@ -137,21 +137,25 @@ class FactionServerTest {
     void claimsRespectLimitsOwnersAndReach() {
         rules.claimBase.accept("2");
         rules.claimPerMember.accept("0");
+        rules.claimTableBonus.accept("0");
         rules.reach.accept("10");
         found(ada, "Iron Pact");
         assertEquals(0, claim(ada, 50, 0));
-        assertEquals(2, claim(ada, 0, 0, 1, 0, 2, 0));
+        assertEquals(1, claim(ada, 0, 0, 1, 0, 2, 0));
+        assertNull(found(bea, "Red Dawn"));
+        bea = port.move(bea, 5, 0);
         found(bea, "Red Dawn");
         assertEquals(0, claim(bea, 0, 0));
-        assertEquals(1, server.territory.change(ada, LandAction.UNCLAIM, FakePort.WORLD, List.of(ChunkRef.pack(0, 0), ChunkRef.pack(9, 9))));
-        assertNull(server.realm.claims.owner(at(0, 0)));
+        assertEquals(1, server.territory.change(ada, LandAction.UNCLAIM, FakePort.WORLD, List.of(ChunkRef.pack(0, 0), ChunkRef.pack(1, 0), ChunkRef.pack(9, 9))));
+        assertNotNull(server.realm.claims.owner(at(0, 0)));
+        assertNull(server.realm.claims.owner(at(1, 0)));
     }
 
     @Test
     void connectedClaimsGrowFromTheSelection() {
         rules.connected.accept("true");
         found(ada, "Iron Pact");
-        assertEquals(4, claim(ada, 3, 0, 2, 0, 1, 0, 0, 0));
+        assertEquals(3, claim(ada, 3, 0, 2, 0, 1, 0, 0, 0));
         assertEquals(0, claim(ada, 9, 9));
     }
 
@@ -160,8 +164,9 @@ class FactionServerTest {
         rules.forceBase.accept("1");
         rules.forcePerMember.accept("0");
         found(ada, "Iron Pact");
-        claim(ada, 0, 0, 1, 0);
-        assertEquals(1, server.territory.change(ada, LandAction.FORCE, FakePort.WORLD, List.of(ChunkRef.pack(0, 0), ChunkRef.pack(1, 0))));
+        claim(ada, 1, 0);
+        assertEquals(1, server.territory.change(ada, LandAction.FORCE, FakePort.WORLD, List.of(ChunkRef.pack(1, 0))));
+        assertEquals(0, server.territory.change(ada, LandAction.FORCE, FakePort.WORLD, List.of(ChunkRef.pack(0, 0))));
         assertEquals(1, port.forced.size());
         seconds(1);
         port.actors.remove(ada.account());
@@ -170,7 +175,7 @@ class FactionServerTest {
         port.put(ada);
         seconds(1);
         assertEquals(1, port.forced.size());
-        server.territory.change(ada, LandAction.UNCLAIM, FakePort.WORLD, List.of(ChunkRef.pack(0, 0)));
+        server.territory.change(ada, LandAction.UNCLAIM, FakePort.WORLD, List.of(ChunkRef.pack(1, 0)));
         assertTrue(port.forced.isEmpty());
         assertEquals(0, server.realm.claims.forcedCount(server.realm.factionId(ada.persona())));
     }
@@ -179,15 +184,14 @@ class FactionServerTest {
     void protectionFollowsRanksAndAllies() {
         Faction iron = found(ada, "Iron Pact");
         Faction red = found(bea, "Red Dawn");
-        claim(ada, 0, 0);
         var land = at(0, 0);
         assertTrue(server.protection.allows(ada, land, Permission.BUILD));
         assertFalse(server.protection.allows(bea, land, Permission.INTERACT));
         assertFalse(server.protection.allows(null, land, Permission.BUILD));
         assertTrue(server.protection.allows(null, at(5, 5), Permission.BUILD));
-        assertTrue(server.diplomacy.change(ada, red.id, PactAction.OFFER));
+        assertTrue(server.alliances.change(ada, red.id, AllyAction.OFFER));
         assertFalse(server.realm.allied(iron.id, red.id));
-        assertTrue(server.diplomacy.change(bea, iron.id, PactAction.ACCEPT));
+        assertTrue(server.alliances.change(bea, iron.id, AllyAction.ACCEPT));
         assertTrue(server.protection.allows(bea, land, Permission.INTERACT));
         assertFalse(server.protection.allows(bea, land, Permission.CONTAINERS));
         assertFalse(server.protection.mayHurt(ada, bea));
@@ -223,7 +227,7 @@ class FactionServerTest {
         assertEquals(server.realm.factionId(ada.persona()), server.realm.claims.owner(at(1, 0)));
         assertFalse(port.camps.contains(camp));
         assertEquals(1, server.realm.log.size());
-        assertTrue(server.realm.factionOf(bea.persona()).shieldUntil > port.now);
+        assertEquals(1, server.realm.wars.values().iterator().next().attackWins);
     }
 
     @Test
@@ -244,8 +248,7 @@ class FactionServerTest {
     void defendersWinByBreakingTheCampOrOnATie() {
         rules.prepSeconds.accept("0");
         rules.campHealth.accept("2");
-        rules.cooldown.accept("0");
-        rules.lossShield.accept("0");
+        rules.pause.accept("0");
         Site camp = siege();
         assertFalse(server.conflict.campBroken(ada, camp));
         server.conflict.campBroken(bea, camp);
@@ -260,62 +263,13 @@ class FactionServerTest {
         assertNotNull(server.realm.siegeAt(camp));
         seconds(11);
         assertNull(server.realm.siegeAt(camp));
-        assertEquals(2, server.realm.factionOf(bea.persona()).wins);
-    }
-
-    @Test
-    void losingTheCapitalCollapsesTheFaction() {
-        rules.prepSeconds.accept("0");
-        rules.goal.accept("1");
-        found(ada, "Iron Pact");
-        found(bea, "Red Dawn");
-        claim(ada, 0, 0);
-        claim(bea, 1, 0, 2, 0);
-        server.territory.tablePlaced(bea, new Site(FakePort.WORLD, 20, 64, 4));
-        var camp = new Site(FakePort.WORLD, 8, 64, 8);
-        port.camps.add(camp);
-        rules.capital.accept("LAST_STAND");
-        assertFalse(server.conflict.canPlace(ada, camp));
-        rules.capital.accept("COLLAPSE");
-        server.conflict.campPlaced(ada, camp);
-        server.conflict.killed(ada, bea);
-        assertNull(server.realm.factionOf(bea.persona()));
-        assertNull(server.realm.claims.owner(at(2, 0)));
-        assertEquals(server.realm.factionId(ada.persona()), server.realm.claims.owner(at(1, 0)));
-    }
-
-    @Test
-    void alliesFightForTheirSide() {
-        rules.prepSeconds.accept("0");
-        Site camp = siege();
-        Faction third = found(cy, "Grey Tide");
-        cy = port.move(cy, 1, 0);
-        UUID iron = server.realm.factionId(ada.persona());
-        server.diplomacy.change(cy, iron, PactAction.OFFER);
-        server.diplomacy.change(ada, third.id, PactAction.ACCEPT);
-        assertTrue(server.protection.mayHurt(cy, bea));
-        server.conflict.killed(cy, bea);
-        assertEquals(1, server.realm.siegeAt(camp).attackScore);
-    }
-
-    @Test
-    void shieldsAndCooldownsBlockSieges() {
-        rules.newShield.accept("60");
-        found(ada, "Iron Pact");
-        found(bea, "Red Dawn");
-        claim(ada, 0, 0);
-        claim(bea, 1, 0);
-        var camp = new Site(FakePort.WORLD, 8, 64, 8);
-        assertFalse(server.conflict.canPlace(ada, camp));
-        assertTrue(port.notices(ada).contains("shielded"));
-        port.now += 61 * 60_000L;
-        assertTrue(server.conflict.canPlace(ada, camp));
+        assertEquals(2, server.realm.wars.values().iterator().next().defenseWins);
     }
 
     @Test
     void profilesHoldSeparateMemberships() {
         Faction iron = found(ada, "Iron Pact");
-        var other = port.put(new Actor(ada.account(), UUID.randomUUID(), "Ada", false, false, false, ada.chunk()));
+        var other = port.put(new Actor(ada.account(), UUID.randomUUID(), "Ada", false, false, false, at(7, 7)));
         port.now += 5000;
         server.personaChanged(ada.account(), ada.persona());
         assertEquals(port.now, iron.members.get(ada.persona()).lastSeen);
@@ -359,7 +313,6 @@ class FactionServerTest {
     void hiddenLandIsNotSent() {
         rules.visibility.accept("OWN");
         found(ada, "Iron Pact");
-        claim(ada, 0, 0);
         server.sync.flush();
         assertEquals(1, port.last(ada, ToClient.Region.class).cells().size());
         assertTrue(port.last(bea, ToClient.Region.class).cells().isEmpty());

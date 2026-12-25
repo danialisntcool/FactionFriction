@@ -123,15 +123,21 @@ public final class FlagStudio extends View {
         ui.g.fill(0, 0, ui.width, ui.height, 0xD00B0A09);
         int w = Math.min(560, ui.width - 12);
         int h = Math.min(350, ui.height - 12);
-        Rect area = ui.look.sheet(ui, new Rect(0, 0, ui.width, ui.height).center(w, h), faction);
+        Rect area = ui.look.desk(ui, new Rect(0, 0, ui.width, ui.height).center(w, h), faction);
         shortcuts(ui);
         bar(ui, area.top(18));
-        Rect work = area.below(24);
-        int left = 62;
-        int side = Math.max(96, Math.min(150, area.w() - left - 16 - Math.min(work.h(), 320)));
-        tools(ui, work.left(left));
-        colors(ui, work.end(side));
-        canvas(ui, work.inset(left + 8, 0, side + 8, 0));
+        Rect work = area.below(28);
+        int left = 70;
+        int side = Math.max(106, Math.min(162, area.w() - left - Look.GAP * 2 - Math.min(work.h(), 320)));
+        Rect tools = work.left(left);
+        Rect colors = work.end(side);
+        Rect easel = work.inset(left + Look.GAP, 0, side + Look.GAP, 0);
+        ui.look.panel(ui, tools);
+        ui.look.panel(ui, colors);
+        ui.look.panel(ui, easel);
+        tools(ui, tools.inset(6));
+        colors(ui, colors.inset(7));
+        canvas(ui, easel.inset(5));
         if (loading != null && loading.isDone()) {
             finishLoading(ui);
         }

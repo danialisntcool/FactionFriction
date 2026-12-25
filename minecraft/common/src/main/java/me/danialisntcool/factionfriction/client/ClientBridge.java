@@ -2,6 +2,7 @@ package me.danialisntcool.factionfriction.client;
 
 import me.danialisntcool.factionfriction.FactionMod;
 import me.danialisntcool.factionfriction.core.client.ClientPort;
+import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.ui.View;
 import me.danialisntcool.factionfriction.mc.Mc;
 import me.danialisntcool.factionfriction.mc.McClient;
@@ -10,6 +11,7 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
@@ -33,6 +35,11 @@ final class ClientBridge implements ClientPort {
     @Override
     public String translate(String key, Object... args) {
         return I18n.get("factionfriction." + key, args);
+    }
+
+    @Override
+    public String language() {
+        return minecraft.getLanguageManager().getSelected();
     }
 
     @Override
@@ -153,6 +160,21 @@ final class ClientBridge implements ClientPort {
     @Override
     public List<String> onlineNames() {
         return McClient.onlineNames();
+    }
+
+    @Override
+    public void chime(ToClient.Tone tone) {
+        switch (tone) {
+            case INFO -> play(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.7f);
+            case GOOD -> play(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.3f);
+            case WAR -> play(SoundEvents.BELL_BLOCK, 0.8f);
+            case BAD -> {
+            }
+        }
+    }
+
+    private void play(SoundEvent sound, float pitch) {
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch, 0.35f));
     }
 
     @Override

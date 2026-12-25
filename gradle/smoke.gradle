@@ -14,6 +14,7 @@ sourceSets {
 }
 
 def heap = '-Xmx1536m'
+def agreed = providers.gradleProperty('eula').getOrElse('') == 'true'
 def diagnosis = ['-Dorg.lwjgl.util.Debug=true', '-Dorg.lwjgl.util.DebugLoader=true', '-XX:ErrorFile=' + rootProject.file('.gradle/client-crash.log').path.replace('\\', '/')]
 def serverFolder = layout.buildDirectory.dir('smoke/server').get().asFile
 def clientFolder = layout.buildDirectory.dir('smoke/client').get().asFile
@@ -65,6 +66,9 @@ spawn-protection=0
 view-distance=4
 simulation-distance=4
 '''
+        if (agreed) {
+            new File(serverFolder, 'eula.txt').text = 'eula=true\n'
+        }
         new File(clientFolder, 'options.txt').text = '''onboardAccessibility:false
 skipMultiplayerWarning:true
 joinedFirstServer:true
@@ -85,7 +89,7 @@ if (providers.gradleProperty('compat').present) {
     def companions = [
         'neoforge-1.21.1': ['create:UjX6dr61', 'sable:vmXpTRHT', 'create-aeronautics:demX2roU', 'superb-warfare:izD7dnxq',
                             'kotlin-for-forge:9ZlVvei8', 'curios:8lywiRts', 'geckolib:k7D9pAsm', 'bluemap:8iJcPOHJ',
-                            'goety:YNBv1t4g', 'patchouli:BIogJv2D'],
+                            'goety:YNBv1t4g', 'patchouli:BIogJv2D', 'squaremap:z5esjXfR'],
         'fabric-1.21.1': ['switchy:Jtm28EKg'],
         'fabric-1.20.1': ['switchy:LtiOTgYV']
     ][project.name] ?: []
@@ -121,6 +125,9 @@ tasks.register('prodFolder') {
     doLast {
         seedFolder.mkdirs()
         new File(seedFolder, 'server.properties').text = new File(serverFolder, 'server.properties').text
+        if (agreed) {
+            new File(seedFolder, 'eula.txt').text = 'eula=true\n'
+        }
         def vanilla = new File(gradle.gradleUserHomeDir, "caches/fabric-loom/${game}/minecraft-client.jar")
         if (game == '26.2' && vanilla.exists()) {
             def textures = new File(seedFolder, 'bluemap/minecraft-client-26.2.jar')
@@ -147,7 +154,11 @@ if (loader == 'fabric') {
     dependencies {
         productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.property('fabric_api_' + game.replace('.', '_'))}"
         if (providers.gradleProperty('compat').present) {
-            def companions = ['1.20.1': ['create-fabric:HAqwA6X1', 'switchy:LtiOTgYV'], '1.21.1': ['switchy:Jtm28EKg'], '26.2': ['bluemap:a0AceKdM']]
+            def companions = [
+                '1.20.1': ['create-fabric:HAqwA6X1', 'switchy:LtiOTgYV', 'squaremap:AS12cZm5', 'pl3xmap:5NMtjPO0', 'dynmap:IIQSYMHC'],
+                '1.21.1': ['switchy:Jtm28EKg', 'squaremap:RerxbGKf', 'pl3xmap:Z2GbpQcE', 'dynmap:cQ5fH43X'],
+                '26.2': ['bluemap:a0AceKdM', 'squaremap:QoKeDHFP', 'pl3xmap:aFdUoUCd']
+            ]
             companions[game].each { add('productionRuntimeMods', "maven.modrinth:${it}") { transitive = false } }
         }
     }
@@ -186,7 +197,7 @@ if (loader == 'fabric') {
         forgeInstaller "${group}:${release}:installer"
         if (forge && providers.gradleProperty('compat').present) {
             ['create:8amzvn9x', 'superb-warfare:81Iyv9ao', 'kotlin-for-forge:mgARHmaN', 'geckolib:l8N3pwg6', 'curios:IPQlZkz1',
-             'goety:3NvkKMC9', 'patchouli:94dtOLgZ', 'bluemap:aHbq9KFB'].each { prodCompanions "maven.modrinth:${it}" }
+             'goety:3NvkKMC9', 'patchouli:94dtOLgZ', 'bluemap:aHbq9KFB', 'squaremap:kuGh8mjN', 'dynmap:RtI5TFAi'].each { prodCompanions "maven.modrinth:${it}" }
         }
     }
     tasks.register('installProd', JavaExec) {

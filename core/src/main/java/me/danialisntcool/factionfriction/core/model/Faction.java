@@ -1,5 +1,6 @@
 package me.danialisntcool.factionfriction.core.model;
 
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -25,6 +26,9 @@ public final class Faction {
     public long activeSeconds;
     public int wins;
     public int losses;
+    public int bonusLand;
+    public int tableDamage;
+    public final ArrayDeque<Letter> inbox = new ArrayDeque<>();
     public final Map<UUID, Member> members = new LinkedHashMap<>();
     public final Map<UUID, Rank> ranks = new LinkedHashMap<>();
     public final Set<UUID> offers = new HashSet<>();

@@ -3,6 +3,7 @@ package me.danialisntcool.factionfriction.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import me.danialisntcool.factionfriction.block.FlagBlock;
 import me.danialisntcool.factionfriction.block.FlagBlockEntity;
 import me.danialisntcool.factionfriction.block.ModBlock;
 import me.danialisntcool.factionfriction.core.client.FactionCard;
@@ -11,6 +12,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.world.phys.AABB;
 
 public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity> {
     public FlagRenderer(BlockEntityRendererProvider.Context context) {}
@@ -34,6 +36,10 @@ public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity> {
     @Override
     public boolean shouldRenderOffScreen(FlagBlockEntity cloth) {
         return true;
+    }
+
+    public AABB getRenderBoundingBox(FlagBlockEntity cloth) {
+        return new AABB(cloth.getBlockPos()).inflate(3, 0, 3).expandTowards(0, FlagBlock.HEIGHT, 0);
     }
 
     @Override

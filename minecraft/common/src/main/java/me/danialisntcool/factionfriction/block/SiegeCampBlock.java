@@ -17,9 +17,9 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class SiegeCampBlock extends ModBlock {
-    private static final VoxelShape FLOOR = Shapes.or(Block.box(1, 0, 1, 15, 1, 15), Block.box(2, 1, 2, 14, 3, 14));
-    private static final VoxelShape ALONG_Z = Shapes.or(FLOOR, Block.box(4, 3, 2, 12, 6, 14), Block.box(6, 6, 2, 10, 9, 14));
-    private static final VoxelShape ALONG_X = Shapes.or(FLOOR, Block.box(2, 3, 4, 14, 6, 12), Block.box(2, 6, 6, 14, 9, 10));
+    private static final VoxelShape WALLS = Block.box(0, 0, 0, 16, 8, 16);
+    private static final VoxelShape ALONG_Z = Shapes.or(WALLS, Block.box(2.5, 8, 0, 13.5, 11, 16), Block.box(5.5, 11, 0, 10.5, 16, 16));
+    private static final VoxelShape ALONG_X = Shapes.or(WALLS, Block.box(0, 8, 2.5, 16, 11, 13.5), Block.box(0, 11, 5.5, 16, 16, 10.5));
 
     public SiegeCampBlock(Properties properties) {
         super(properties);

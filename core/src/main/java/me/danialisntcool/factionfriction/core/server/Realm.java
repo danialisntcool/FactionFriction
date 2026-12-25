@@ -6,6 +6,8 @@ import me.danialisntcool.factionfriction.core.model.Member;
 import me.danialisntcool.factionfriction.core.model.Site;
 import me.danialisntcool.factionfriction.core.war.Siege;
 import me.danialisntcool.factionfriction.core.war.SiegeRecord;
+import me.danialisntcool.factionfriction.core.war.War;
+import me.danialisntcool.factionfriction.core.war.WarRecord;
 
 import java.util.ArrayDeque;
 import java.util.Collection;
@@ -22,7 +24,9 @@ public final class Realm {
     public final ClaimBook claims = new ClaimBook();
     public final Map<UUID, Siege> sieges = new LinkedHashMap<>();
     public final Map<Site, UUID> pendingCamps = new HashMap<>();
+    public final Map<UUID, War> wars = new LinkedHashMap<>();
     public final ArrayDeque<SiegeRecord> log = new ArrayDeque<>();
+    public final ArrayDeque<WarRecord> warLog = new ArrayDeque<>();
     public final Map<String, Long> cooldowns = new HashMap<>();
     public final Map<UUID, UUID> bindings = new HashMap<>();
     public final Map<UUID, Map<String, UUID>> profiles = new HashMap<>();

@@ -9,17 +9,19 @@ import me.danialisntcool.factionfriction.FactionMod;
 import me.danialisntcool.factionfriction.core.model.ChunkRef;
 import me.danialisntcool.factionfriction.core.model.Faction;
 import me.danialisntcool.factionfriction.core.net.ToClient;
+import me.danialisntcool.factionfriction.core.net.ToServer;
+import me.danialisntcool.factionfriction.core.net.ToServer.AdminAction;
 import me.danialisntcool.factionfriction.core.net.ToServer.LandAction;
 import me.danialisntcool.factionfriction.core.server.Actor;
 import me.danialisntcool.factionfriction.core.server.FactionServer;
-import me.danialisntcool.factionfriction.core.war.Siege;
 import me.danialisntcool.factionfriction.mc.Mc;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 
+import java.io.IOException;
 import java.util.List;
+import java.util.UUID;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -43,9 +45,7 @@ public final class FactionCommands {
             dispatcher.register(literal(name)
                 .executes(context -> as(context, actor -> open(actor, ToClient.Page.MENU)))
                 .then(literal("map").executes(context -> as(context, actor -> open(actor, ToClient.Page.MAP))))
-                .then(literal("create").then(argument("name", StringArgumentType.greedyString())
-                    .executes(context -> as(context, actor -> core().membership.create(actor, text(context, "name"), "",
-                        actor.persona().hashCode() & 0xFFFFFF, new byte[0]) != null))))
+                .then(literal("inbox").executes(context -> as(context, actor -> open(actor, ToClient.Page.INBOX))))
                 .then(literal("invite").then(argument("player", StringArgumentType.word())
                     .suggests((context, builder) -> SharedSuggestionProvider.suggest(context.getSource().getOnlinePlayerNames(), builder))
                     .executes(context -> as(context, actor -> core().membership.invite(actor, text(context, "player"))))))
@@ -59,42 +59,24 @@ public final class FactionCommands {
                 .then(literal("unclaim").executes(context -> as(context, actor -> land(actor, LandAction.UNCLAIM))))
                 .then(literal("list").executes(FactionCommands::list))
                 .then(literal("admin").requires(Mc::operator)
-                    .then(literal("bypass").executes(context -> as(context, actor -> {
-                        boolean on = FactionMod.toggleBypass(actor.account());
-                        context.getSource().sendSystemMessage(Component.literal(on ? "Claim protection no longer applies to you" : "Claim protection applies to you again"));
+                    .then(literal("panel").executes(context -> as(context, actor -> {
+                        core().sync.open(actor.account(), ToClient.Page.ADMIN);
                         return true;
                     })))
-                    .then(literal("reload").executes(context -> say(context, FactionMod.reloadRules() ? "Rules reloaded" : "Rules could not be read, see the log")))
+                    .then(literal("bypass").executes(context -> as(context, actor -> order(actor, AdminAction.BYPASS, null))))
+                    .then(literal("unclaim").executes(context -> as(context, actor ->
+                        core().admin.land(actor, null, actor.chunk().world(), List.of(actor.chunk().packed())))))
+                    .then(literal("disband").then(argument("name", StringArgumentType.greedyString()).suggests(FACTIONS)
+                        .executes(FactionCommands::disband)))
+                    .then(literal("reload").executes(FactionCommands::reload))
                     .then(literal("save").executes(context -> {
                         FactionMod.save();
-                        return say(context, "Faction data saved");
+                        return say(context, "saved");
                     }))
-                    .then(literal("disband").then(argument("name", StringArgumentType.greedyString()).suggests(FACTIONS)
-                        .executes(context -> withFaction(context, faction -> core().membership.dissolve(faction, "disbanded")))))
-                    .then(literal("endsieges").executes(context -> {
-                        int count = core().realm.sieges.size();
-                        for (Siege siege : List.copyOf(core().realm.sieges.values())) {
-                            core().conflict.cancelAll(core().realm.faction(siege.attacker));
-                        }
-                        return say(context, "Ended " + count + " sieges");
-                    }))
-                    .then(literal("release").executes(context -> as(context, actor -> {
-                        Faction owner = core().realm.faction(core().realm.claims.owner(actor.chunk()));
-                        return owner != null && core().territory.release(owner, actor.chunk());
-                    })))
                     .then(literal("rule").then(argument("rule", StringArgumentType.word()).suggests(RULES)
-                        .executes(context -> {
-                            var option = core().rules.find(text(context, "rule"));
-                            return say(context, option == null ? "Unknown rule" : option.path() + " = " + option.raw() + "\n" + option.comment);
-                        })
-                        .then(argument("value", StringArgumentType.greedyString()).executes(context -> {
-                            var option = core().rules.find(text(context, "rule"));
-                            if (option == null || !option.accept(text(context, "value"))) {
-                                return say(context, "That value does not work");
-                            }
-                            core().rulesChanged();
-                            return say(context, option.path() + " = " + option.raw());
-                        }))))));
+                        .executes(context -> rule(context, null))
+                        .then(argument("value", StringArgumentType.greedyString())
+                            .executes(context -> rule(context, text(context, "value"))))))));
         }
     }
 
@@ -107,12 +89,16 @@ public final class FactionCommands {
         return action.run(actor) ? 1 : 0;
     }
 
-    private static int say(CommandContext<CommandSourceStack> context, String text) {
-        context.getSource().sendSystemMessage(Component.literal(text));
+    private static int say(CommandContext<CommandSourceStack> context, String key, Object... args) {
+        context.getSource().sendSystemMessage(Component.translatable("factionfriction.command." + key, args));
         return 1;
     }
 
     private static boolean open(Actor actor, ToClient.Page page) {
+        if (core().realm.factionOf(actor.persona()) == null && core().membership.invites(actor.persona()).isEmpty()) {
+            core().sync.notice(actor.account(), "found_first", ToClient.Tone.INFO);
+            return false;
+        }
         core().sync.open(actor.account(), page);
         return true;
     }
@@ -122,24 +108,53 @@ public final class FactionCommands {
         return core().territory.change(actor, action, chunk.world(), List.of(chunk.packed())) > 0;
     }
 
-    private static int withFaction(CommandContext<CommandSourceStack> context, java.util.function.Consumer<Faction> action) {
+    private static boolean order(Actor actor, AdminAction action, UUID subject) {
+        return core().admin.run(actor, new ToServer.Admin(action, subject, null, "", "", 0));
+    }
+
+    private static int disband(CommandContext<CommandSourceStack> context) {
         Faction faction = core().realm.named(text(context, "name"));
         if (faction == null) {
-            return say(context, "Unknown faction");
+            return say(context, "no_faction", text(context, "name"));
         }
-        action.accept(faction);
-        return say(context, "Done");
+        core().membership.dissolve(faction, "disbanded");
+        return say(context, "disbanded", faction.name);
+    }
+
+    private static int reload(CommandContext<CommandSourceStack> context) {
+        try {
+            List<String> problems = FactionMod.reloadRules();
+            return problems.isEmpty() ? say(context, "reloaded") : say(context, "reload_problems", String.join(", ", problems));
+        } catch (IOException failed) {
+            FactionMod.LOGGER.error("Could not read the server settings", failed);
+            return say(context, "reload_failed");
+        }
+    }
+
+    private static int rule(CommandContext<CommandSourceStack> context, String value) {
+        String path = text(context, "rule");
+        var option = core().rules.find(path);
+        if (option == null) {
+            return say(context, "rule_unknown", path);
+        }
+        if (value != null) {
+            if (!option.accept(value)) {
+                return say(context, "rule_refused", value, path);
+            }
+            core().rulesChanged();
+        }
+        say(context, "rule", Component.translatable("factionfriction.rule." + option.path()), option.raw());
+        context.getSource().sendSystemMessage(Component.translatable("factionfriction.rule." + option.path() + ".detail"));
+        return 1;
     }
 
     private static int list(CommandContext<CommandSourceStack> context) {
         var factions = core().realm.factions.values();
         if (factions.isEmpty()) {
-            return say(context, "No factions yet");
+            return say(context, "empty");
         }
         for (Faction faction : factions) {
-            context.getSource().sendSystemMessage(NameTags.faction(faction.id.toString(), faction.tag, faction.color)
-                .append(Component.literal(" " + faction.name + ", " + faction.members.size() + " members, "
-                    + core().realm.claims.count(faction.id) + " chunks").withStyle(style -> style.withColor(0xD8D2C4))));
+            say(context, "list", faction.name, faction.tag, faction.members.size(), core().realm.claims.count(faction.id));
         }
         return factions.size();
     }

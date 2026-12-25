@@ -12,13 +12,17 @@ import me.danialisntcool.factionfriction.core.model.Rank;
 import me.danialisntcool.factionfriction.core.model.Site;
 import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.net.ToServer;
+import me.danialisntcool.factionfriction.core.ui.AdminView;
 import me.danialisntcool.factionfriction.core.ui.CampView;
+import me.danialisntcool.factionfriction.core.ui.FactionSheet;
 import me.danialisntcool.factionfriction.core.ui.FakeClient;
 import me.danialisntcool.factionfriction.core.ui.FlagStudio;
 import me.danialisntcool.factionfriction.core.ui.Hud;
 import me.danialisntcool.factionfriction.core.ui.ImageCanvas;
 import me.danialisntcool.factionfriction.core.ui.Keys;
+import me.danialisntcool.factionfriction.core.ui.Letters;
 import me.danialisntcool.factionfriction.core.ui.MainView;
+import me.danialisntcool.factionfriction.core.ui.SettleView;
 import me.danialisntcool.factionfriction.core.ui.Ui;
 import me.danialisntcool.factionfriction.core.ui.View;
 import org.junit.jupiter.api.Test;
@@ -34,6 +38,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,10 +61,10 @@ class GalleryTest {
 
         World() {
             rules.newShield.accept("0");
-            Faction iron = server.membership.create(ada, "Ironwood Compact", "", 0x2F6E4F,
+            Faction iron = server.membership.create(ada, port.table(ada), "Ironwood Compact", "", 0x2F6E4F,
                 FlagArt.encode(Layouts.NORDIC.paint(0x2F6E4F, 0xF1E6CC, 0xA33A2A)));
-            server.membership.create(bea, "Red Dawn", "", 0xB5402F, FlagArt.encode(Layouts.RAYS.paint(0xB5402F, 0xF0C35A, 0)));
-            server.membership.create(cy, "The Grey Tide Traders", "", 0x5B7C99,
+            server.membership.create(bea, port.table(bea), "Red Dawn", "", 0xB5402F, FlagArt.encode(Layouts.RAYS.paint(0xB5402F, 0xF0C35A, 0)));
+            server.membership.create(cy, port.table(cy), "The Grey Tide Traders", "", 0x5B7C99,
                 FlagArt.encode(Layouts.CHEVRON.paint(0xE8E4D8, 0x5B7C99, 0x26343F)));
             iron.motto = "Hold the river, keep the bridge";
             for (Actor guest : List.of(tamsin, quill)) {
@@ -72,8 +78,17 @@ class GalleryTest {
             claim(bea, 5, 0, 9, 5);
             claim(cy, -10, -7, -5, -3);
             server.territory.change(ada, ToServer.LandAction.FORCE, FakePort.WORLD, List.of(ChunkRef.pack(0, 0), ChunkRef.pack(1, 0)));
-            server.territory.tablePlaced(ada, new Site(FakePort.WORLD, 24, 64, 24));
-            server.diplomacy.change(cy, iron.id, ToServer.PactAction.OFFER);
+            server.alliances.change(cy, iron.id, ToServer.AllyAction.OFFER);
+            port.now = System.currentTimeMillis() - 3 * 3_600_000L;
+            server.mail.write(bea, iron.id, "Border talks", "Your patrol crossed the river again last night. Keep to your side of the bridge and we can still settle this at the table.");
+            server.mail.news(iron, "member_joined", "Quill", iron.name);
+            port.now += 2 * 3_600_000L;
+            server.mail.write(ada, null, "Night watch", "Two people on the wall until the war is over, please.");
+            var osk = port.join("Osk", 20, 20);
+            var friend = server.membership.create(osk, port.table(osk), "Harbor Guild", "", 0x4B4F9E,
+                FlagArt.encode(Layouts.SALTIRE.paint(0x4B4F9E, 0xF1E6CC, 0)));
+            server.alliances.change(osk, iron.id, ToServer.AllyAction.OFFER);
+            server.alliances.change(ada, friend.id, ToServer.AllyAction.ACCEPT);
         }
 
         void claim(Actor actor, int x0, int z0, int x1, int z1) {
@@ -83,7 +98,7 @@ class GalleryTest {
                     land.add(ChunkRef.pack(x, z));
                 }
             }
-            assertEquals(land.size(), server.territory.change(actor, ToServer.LandAction.CLAIM, FakePort.WORLD, land));
+            assertEquals(land.size() - 1, server.territory.change(actor, ToServer.LandAction.CLAIM, FakePort.WORLD, land));
         }
 
         World besiege() {
@@ -91,6 +106,7 @@ class GalleryTest {
             var camp = new Site(FakePort.WORLD, 72, 64, 40);
             port.camps.add(camp);
             rules.prepSeconds.accept("0");
+            server.wars.declare(ada, server.realm.factionId(bea.persona()), "They burned the bridge over the river and took two of our horses.");
             server.conflict.campPlaced(port.actor(ada.account()), camp);
             var siege = server.realm.siegeAt(camp);
             siege.attackScore = 7;
@@ -100,10 +116,9 @@ class GalleryTest {
             return this;
         }
 
-        World connect(Actor viewer, Prefs.Look look) {
+        World connect(Actor viewer) {
             client = new FakeClient(viewer.account());
             var prefs = new Prefs();
-            prefs.look.accept(look.name());
             prefs.motion.accept("false");
             state = new ClientState(client, prefs);
             port.inbox.clear();
@@ -143,83 +158,116 @@ class GalleryTest {
 
     private static void write(BufferedImage image, String name) {
         try {
-            Files.createDirectories(OUT);
+            Files.createDirectories(OUT.resolve(name).getParent());
             ImageIO.write(image, "png", OUT.resolve(name + ".png").toFile());
         } catch (IOException failed) {
             throw new UncheckedIOException(failed);
         }
     }
 
-    private static void sheet(String name, Function<Prefs.Look, BufferedImage> painter) {
-        var images = Arrays.stream(Prefs.Look.values()).parallel().map(painter).toList();
-        int w = images.get(0).getWidth();
-        int h = images.get(0).getHeight();
-        var sheet = new BufferedImage(w * 2, h * 2, BufferedImage.TYPE_INT_RGB);
-        for (int i = 0; i < images.size(); i++) {
-            sheet.getGraphics().drawImage(images.get(i), i % 2 * w, i / 2 * h, null);
-        }
-        write(sheet, name);
-    }
-
     @Test
-    void paintsEveryScreenInEveryStyle() {
+    void paintsEveryScreen() {
         Map<String, Function<World, View>> views = new LinkedHashMap<>();
         for (MainView.Tab tab : MainView.Tab.values()) {
             views.put(tab.name().toLowerCase(), world -> new MainView(world.state, tab));
         }
+        views.put("war_none", world -> new MainView(world.state, MainView.Tab.WAR));
         views.put("studio", world -> new FlagStudio(world.state, world.state.own().flag(), world.state.own().color(),
             world.state.own().name(), null, art -> {}));
         views.put("camp", world -> new CampView(world.state, new ToClient.Camp(new Site(FakePort.WORLD, 72, 64, 40),
-            List.of(new ToClient.Target(new ChunkRef(FakePort.WORLD, 5, 2), world.server.realm.factionId(world.bea.persona()), "")))));
-        views.forEach((name, view) -> sheet(name, look -> {
+            List.of(new ToClient.Target(new ChunkRef(FakePort.WORLD, 5, 2), world.server.realm.factionId(world.bea.persona()), "no_war")))));
+        views.put("admin", world -> new AdminView(world.state));
+        for (String page : List.of("FACTIONS", "LAND", "MESSAGES", "RULES")) {
+            views.put("admin_" + page.toLowerCase(), world -> {
+                UUID bea = world.server.realm.factionId(world.bea.persona());
+                world.state.send(ToServer.Admin.of(ToServer.AdminAction.INSPECT, bea));
+                world.exchange(world.port.actor(world.ada.account()));
+                return new AdminView(world.state, page, bea);
+            });
+        }        views.entrySet().parallelStream().forEach(entry -> {
+            String name = entry.getKey();
             var world = new World();
-            if (name.equals("war")) {
+            if (name.startsWith("admin")) {
+                world.rules.approval.accept("true");
+                world.server.wars.declare(world.cy, world.server.realm.factionId(world.bea.persona()), "Unpaid tolls on the coast road");
+                world.rules.approval.accept("false");
+            }
+            if (List.of("war", "admin", "overview").contains(name)) {
                 world.besiege();
             }
-            world.connect(world.ada, look);
-            return render(world, view.apply(world), 480, 270, 2);
-        }));
-        sheet("found", look -> {
-            var world = new World();
-            var guest = world.port.join("Marlowe", 0, 0);
-            world.server.membership.invite(world.ada, "Marlowe");
-            world.connect(guest, look);
-            return render(world, new MainView(world.state, MainView.Tab.OVERVIEW), 480, 270, 2);
+            world.port.operator(world.port.actor(world.ada.account()));
+            world.connect(world.ada);
+            write(render(world, entry.getValue().apply(world), 537, 327, 2), name);
         });
+        var world = new World();
+        var guest = world.port.join("Marlowe", 0, 0);
+        world.server.membership.invite(world.ada, "Marlowe");
+        world.connect(guest);
+        write(render(world, new SettleView(world.state, new Site(FakePort.WORLD, 200, 64, 200)), 537, 327, 2), "settle");
+        write(render(world, new MainView(world.state, MainView.Tab.OVERVIEW), 537, 327, 2), "invites");
         assertTrue(ImageCanvas.hasFont());
         assertEquals(List.of(), List.copyOf(FakeClient.MISSING));
     }
 
     @Test
-    void survivesSmallAndLargeWindows() {
-        Arrays.stream(Prefs.Look.values()).parallel().forEach(look -> {
-            var world = new World().besiege();
-            world.connect(world.ada, look);
-            for (int[] size : new int[][] {{320, 240}, {427, 240}, {960, 540}}) {
-                for (MainView.Tab tab : MainView.Tab.values()) {
-                    render(world, new MainView(world.state, tab), size[0], size[1], 1);
-                }
-                render(world, new FlagStudio(world.state, FlagArt.blank(), 0x336699, "", null, art -> {}), size[0], size[1], 1);
-            }
+    void paintsTheDialogs() {
+        var world = new World().besiege();
+        world.port.operator(world.port.actor(world.ada.account()));
+        world.connect(world.ada);
+        UUID bea = world.server.realm.factionId(world.bea.persona());
+        Map<String, Consumer<Ui>> dialogs = new LinkedHashMap<>();
+        dialogs.put("dialog_faction", ui -> FactionSheet.open(ui, world.state, world.server.realm.factionId(world.cy.persona())));
+        dialogs.put("dialog_declare", ui -> FactionSheet.declare(ui, world.state, bea));
+        dialogs.put("dialog_message", ui -> Letters.compose(ui, world.state, bea, "Re: Border talks"));
+        dialogs.put("dialog_choose", ui -> FactionSheet.choose(ui, world.state, "Declare War on", card -> true, id -> {}));
+        dialogs.forEach((name, dialog) -> {
+            var ui = new Ui(world.state);
+            var view = new MainView(world.state, MainView.Tab.WAR);
+            var canvas = new ImageCanvas(537, 327, 2, world.client.textures);
+            ui.frame(canvas, view, 537, 327, -50, -50);
+            dialog.accept(ui);
+            canvas = new ImageCanvas(537, 327, 2, world.client.textures);
+            ui.frame(canvas, view, 537, 327, -50, -50);
+            assertTrue(canvas.balanced());
+            write(canvas.image, name);
         });
+        assertEquals(List.of(), List.copyOf(FakeClient.MISSING));
+    }
+
+    @Test
+    void survivesSmallAndLargeWindows() {
+        var world = new World().besiege();
+        world.port.operator(world.port.actor(world.ada.account()));
+        world.connect(world.ada);
+        for (int[] size : new int[][] {{320, 240}, {427, 240}, {960, 540}}) {
+            for (MainView.Tab tab : MainView.Tab.values()) {
+                write(render(world, new MainView(world.state, tab), size[0], size[1], 1), "small/" + size[0] + "_" + tab.name().toLowerCase());
+            }
+            render(world, new FlagStudio(world.state, FlagArt.blank(), 0x336699, "", null, art -> {}), size[0], size[1], 1);
+            render(world, new AdminView(world.state), size[0], size[1], 1);
+        }
     }
 
     @Test
     void paintsTheHud() throws Exception {
         var world = new World().besiege();
-        world.connect(world.ada, Prefs.Look.COMMAND);
+        world.connect(world.ada);
         world.state.receive(new ToClient.Notice("siege_kill", ToClient.Tone.WAR, List.of("Ada", "Bea")));
         world.state.receive(new ToClient.Notice("land_claim", ToClient.Tone.GOOD, List.of("4")));
+        for (int i = 0; i < 11; i++) {
+            world.state.receive(new ToClient.Notice("camp_adjacent", ToClient.Tone.BAD, List.of()));
+        }
+        world.state.receive(new ToClient.Notice("mail_war_call", ToClient.Tone.WAR, List.of("Harbor Guild", "Red Dawn")));
+        assertEquals(4, world.state.toasts.size());
         world.state.tick();
         Thread.sleep(300);
-        var canvas = new ImageCanvas(480, 270, 2, world.client.textures);
-        Hud.draw(canvas, world.state, 480, 270, false);
+        var canvas = new ImageCanvas(537, 327, 2, world.client.textures);
+        Hud.draw(canvas, world.state, 537, 327, false, 0);
         write(canvas.image, "hud");
         assertTrue(world.state.glows(world.tamsin.account()));
         assertFalse(world.state.glows(world.bea.account()));
         assertEquals(me.danialisntcool.factionfriction.core.model.Tint.legible(0x2F6E4F), world.state.glowColor(world.tamsin.account()));
     }
-
     private static final class Hand {
         final World world;
         final Ui ui;
@@ -268,7 +316,7 @@ class GalleryTest {
     @Test
     void draggingOnTheMapClaimsAndReleasesLand() {
         var world = new World();
-        world.connect(world.ada, Prefs.Look.COMMAND);
+        world.connect(world.ada);
         var hand = new Hand(world, new MainView(world.state, MainView.Tab.LAND));
         int before = world.land();
         hand.drag(0, 304, 210, 330, 236);
@@ -283,12 +331,12 @@ class GalleryTest {
     @Test
     void foundingFromTheScreenWorksWithTheKeyboard() {
         var world = new World();
-        var guest = world.port.join("Marlowe", 0, 0);
-        world.connect(guest, Prefs.Look.COMMAND);
-        var hand = new Hand(world, new MainView(world.state, MainView.Tab.OVERVIEW));
-        hand.tabTo("field:found:name");
+        var guest = world.port.join("Marlowe", 30, 0);
+        world.connect(guest);
+        var hand = new Hand(world, new SettleView(world.state, world.port.table(guest)));
+        hand.tabTo("field:settle:name");
         hand.type("Marsh Lanterns");
-        hand.tabTo("found:create");
+        hand.tabTo("settle:create");
         hand.key(Keys.ENTER, 0);
         world.exchange(guest);
         assertEquals("ML", world.server.realm.named("Marsh Lanterns").tag);
@@ -296,9 +344,27 @@ class GalleryTest {
     }
 
     @Test
+    void warIsDeclaredWithATypedReason() {
+        var world = new World();
+        world.connect(world.ada);
+        UUID bea = world.server.realm.factionId(world.bea.persona());
+        var hand = new Hand(world, new MainView(world.state, MainView.Tab.WAR));
+        FactionSheet.declare(hand.ui, world.state, bea);
+        hand.frame(-1, -1);
+        hand.tabTo("field:war:reason");
+        hand.type("They took");
+        hand.key(Keys.ENTER, 0);
+        hand.type("our river");
+        hand.tabTo("war:declare");
+        hand.key(Keys.ENTER, 0);
+        world.exchange(world.ada);
+        assertEquals("They took our river", world.state.warWith(bea).reason());
+        assertEquals(1, world.state.ownWars().size());
+    }
+    @Test
     void drawingInTheStudioChangesTheFlag() {
         var world = new World();
-        world.connect(world.ada, Prefs.Look.COMMAND);
+        world.connect(world.ada);
         int[][] saved = {null};
         var hand = new Hand(world, new FlagStudio(world.state, FlagArt.standard(0x336699), 0xAA2211, "", null, art -> saved[0] = art));
         hand.drag(0, 200, 120, 230, 150);

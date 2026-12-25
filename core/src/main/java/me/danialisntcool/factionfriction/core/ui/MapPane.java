@@ -30,9 +30,12 @@ public final class MapPane {
     private boolean opposite;
     private int startX;
     private int startZ;
+    private final boolean admin;
+    private UUID receiver;
 
-    public MapPane(ClientState state) {
+    public MapPane(ClientState state, boolean admin) {
         this.state = state;
+        this.admin = admin;
     }
 
     private static LandAction reverse(LandAction action) {
@@ -45,8 +48,15 @@ public final class MapPane {
     }
 
     public void draw(Ui ui, Rect area) {
-        toolbar(ui, area.top(18));
-        Rect map = area.inset(0, 22, 0, 14);
+        ui.look.panel(ui, area);
+        ui.look.columns(ui, area.inset(1).top(25));
+        Rect tools = area.inset(5, 4, 5, 0).top(18);
+        if (admin) {
+            owners(ui, tools);
+        } else {
+            toolbar(ui, tools);
+        }
+        Rect map = area.inset(1, 26, 1, 17);
         String world = state.port.world();
         if (!placed) {
             recenter();
@@ -93,8 +103,9 @@ public final class MapPane {
         Icons.draw(ui.g, "player", playerX - 4, playerZ - 3, 0xFF000000);
         Icons.draw(ui.g, "player", playerX - 4, playerZ - 4, 0xFFFFFFFF);
         ui.unclip();
-        ui.look.outline(ui, map, ui.look.line);
-        footer(ui, area.base(10), world, hoverX, hoverZ, ui.hover(map));
+        ui.look.columns(ui, new Rect(map.x(), map.bottom(), map.w(), 16));
+        ui.g.fill(map.x(), map.bottom(), map.w(), 1, ui.look.line);
+        footer(ui, new Rect(map.x() + 6, map.bottom() + 4, map.w() - 12, 10), world, hoverX, hoverZ, ui.hover(map));
     }
 
     private void recenter() {
@@ -118,23 +129,49 @@ public final class MapPane {
         }
     }
 
+    private void owners(Ui ui, Rect area) {
+        FactionCard card = state.card(receiver);
+        int right = area.right();
+        right = ui.choice("map:center", right, area.y(), ui.t("map.center_short"), Ui.Tone.QUIET, true, this::recenter);
+        String label = ui.t("admin.owner", card == null ? ui.t("admin.nobody") : card.name());
+        if (card != null) {
+            ui.flag(card.texture(), new Rect(area.x() + 2, area.y() + 1, 16, 16), false);
+        }
+        int x = area.x() + (card == null ? 2 : 24);
+        int width = Math.min(ui.g.textWidth(ui.t("admin.pick_owner")) + 14, 110);
+        ui.text(label, x, area.y() + 5, right - x - width - 80, ui.look.heading);
+        if (ui.button("map:owner", new Rect(right - width, area.y(), width, 17), ui.t("admin.pick_owner"), Ui.Tone.PRIMARY, !state.cards().isEmpty())) {
+            FactionSheet.choose(ui, state, ui.t("admin.pick_owner"), found -> true, id -> receiver = id);
+        }
+        if (receiver != null) {
+            ui.choice("map:nobody", right - width - 3, area.y(), ui.t("admin.nobody"), Ui.Tone.QUIET, true, () -> receiver = null);
+        }
+    }
+
     private void toolbar(Ui ui, Rect area) {
-        boolean narrow = area.w() < 290;
+        int texts = 0;
+        for (LandAction action : LandAction.values()) {
+            texts += ui.g.textWidth(ui.t("map." + action.name().toLowerCase(Locale.ROOT)));
+        }
+        boolean icons = area.w() < texts + 66 || area.w() >= texts + 122;
+        boolean narrow = area.w() < texts + 66;
         int x = area.x();
         for (LandAction action : LandAction.values()) {
             boolean allowed = state.can(action == LandAction.CLAIM || action == LandAction.UNCLAIM ? Permission.CLAIM : Permission.FORCE_LOAD);
             String key = action.name().toLowerCase(Locale.ROOT);
             String label = ui.t("map." + key);
-            int width = narrow ? 18 : ui.g.textWidth(label) + 24;
+            int width = narrow ? 18 : ui.g.textWidth(label) + (icons ? 24 : 10);
             Rect button = new Rect(x, area.y(), width, 18);
             boolean active = mode == action;
             boolean hot = allowed && ui.hover(button);
             Ui.Tone tone = active ? Ui.Tone.PRIMARY : Ui.Tone.QUIET;
             ui.look.button(ui, button, tone, allowed, hot);
             int ink = ui.look.buttonText(tone, allowed, hot);
-            Icons.draw(ui.g, key, x + (narrow ? 4 : 5), area.y() + 5, ink);
+            if (icons) {
+                Icons.draw(ui.g, key, x + (narrow ? 4 : 5), area.y() + 5, ink);
+            }
             if (!narrow) {
-                ui.g.text(label, x + 18, area.y() + 5, ink, false);
+                ui.g.text(label, x + (icons ? 18 : 5), area.y() + 5, ink, false);
             }
             ui.tip(button, label + "\n" + ui.t("map." + key + ".detail"));
             if (allowed && ui.pressed(button, 0)) {
@@ -243,6 +280,9 @@ public final class MapPane {
     private boolean affects(LandAction action, String world, int x, int z) {
         UUID owner = state.land.owner(world, x, z);
         UUID own = state.self().faction();
+        if (admin) {
+            return !java.util.Objects.equals(owner, receiver);
+        }
         return switch (action) {
             case CLAIM -> owner == null;
             case UNCLAIM -> own != null && own.equals(owner);
@@ -254,7 +294,7 @@ public final class MapPane {
     private void select(Ui ui, Rect map, String world, int x, int z, int midX, int midZ, int originX, int originZ, int cell) {
         if (!dragging && (ui.grab("map:select", map, 0) || ui.grab("map:select", map, 1))) {
             dragging = true;
-            opposite = ui.pressed1();
+            opposite = ui.pressed1() && !admin;
             startX = x;
             startZ = z;
         }
@@ -285,7 +325,8 @@ public final class MapPane {
         }
         Rect box = new Rect(originX + (minX - midX) * cell, originZ + (minZ - midZ) * cell, (maxX - minX + 1) * cell + 1, (maxZ - minZ + 1) * cell + 1);
         ui.look.outline(ui, box, total <= limit ? 0xFFFFFFFF : 0xFFE0453A);
-        String label = total > limit ? ui.t("map.too_many", limit) : ui.t("map." + action.name().toLowerCase(Locale.ROOT)) + " " + chosen.size();
+        String label = total > limit ? ui.t("map.too_many", limit) : admin ? state.port.count("menu.chunks", chosen.size(), chosen.size())
+            : ui.t("map." + action.name().toLowerCase(Locale.ROOT)) + ": " + chosen.size();
         int width = ui.g.textWidth(label) + 8;
         int labelX = Math.max(map.x() + 2, Math.min(map.right() - width - 2, ui.mouseX + 8));
         int labelY = Math.max(map.y() + 2, Math.min(map.bottom() - 16, ui.mouseY - 16));
@@ -300,6 +341,10 @@ public final class MapPane {
     }
 
     private void apply(Ui ui, LandAction action, String world, List<Long> chosen) {
+        if (admin) {
+            state.send(new ToServer.AdminLand(receiver, world, chosen));
+            return;
+        }
         Permission needed = action == LandAction.CLAIM || action == LandAction.UNCLAIM ? Permission.CLAIM : Permission.FORCE_LOAD;
         if (!state.can(needed)) {
             return;
@@ -316,11 +361,11 @@ public final class MapPane {
 
     private void footer(Ui ui, Rect area, String world, int x, int z, boolean hovering) {
         var self = state.self();
-        String limits = ui.t("map.limits", self.claims(), self.claimLimit(), self.forced(), self.forceLimit());
+        String limits = admin ? "" : ui.t("map.limits", self.claims(), self.claimLimit(), self.forced(), self.forceLimit());
         ui.textEnd(limits, area.right(), area.y() + 1, ui.look.text);
         int room = area.w() - ui.g.textWidth(limits) - 8;
         if (!hovering) {
-            ui.text(ui.t("map.help"), area.x(), area.y() + 1, room, ui.look.muted);
+            ui.text(ui.t(admin ? "admin.map_help" : "map.help"), area.x(), area.y() + 1, room, ui.look.muted);
             return;
         }
         FactionCard card = state.card(state.land.owner(world, x, z));
