@@ -30,6 +30,7 @@ public final class AdminView extends View {
 
     private static final int COLOR = 0xC79A48;
     private static final int ROW = 27;
+    private static final int CREST = 58;
 
     private final ClientState state;
     private final OptionsPane rules;
@@ -62,28 +63,28 @@ public final class AdminView extends View {
     @Override
     public void draw(Ui ui) {
         Page[] pages = Page.values();
-        Look.Frame frame = ui.look.frame(ui.width, ui.height, pages.length);
+        Look.Frame frame = ui.look.frame(ui.width, ui.height, pages.length, 1, CREST);
         ui.look.backdrop(ui, frame, COLOR);
         Rect crest = frame.crest();
         if (frame.labels()) {
             int middle = crest.x() + crest.w() / 2;
             String title = ui.t("admin.title");
             float scale = Math.min(1.25f, (crest.w() - 8f) / ui.g.textWidth(title));
-            ui.g.scaledText(title, middle - ui.g.textWidth(title) * scale / 2, crest.y() + 16, scale, ui.look.cream, false);
-            ui.textCenter(state.port.count("admin.count", state.cards().size(), state.cards().size()), new Rect(crest.x() + 4, crest.y() + 34, crest.w() - 8, 9), ui.look.creamMuted);
-            Rect bypass = new Rect(crest.x() + 8, crest.y() + 52, crest.w() - 16, 19);
-            if (crest.h() > 80) {
+            ui.g.scaledText(title, middle - ui.g.textWidth(title) * scale / 2, crest.y() + 12, scale, ui.look.cream, false);
+            ui.textCenter(state.port.count("admin.count", state.cards().size(), state.cards().size()), new Rect(crest.x() + 4, crest.y() + 29, crest.w() - 8, 9), ui.look.creamMuted);
+            Rect bypass = frame.foot().inset(8, 5, 8, 4);
+            if (frame.foot().h() > 0) {
                 if (ui.button("admin:bypass", bypass, ui.t(state.bypass() ? "admin.bypass_on" : "admin.bypass_off"), state.bypass() ? Ui.Tone.DANGER : Ui.Tone.PLAIN, state.operator())) {
                     send(AdminAction.BYPASS, null);
                 }
                 ui.tip(bypass, ui.t("admin.bypass_detail"));
             }
         } else {
-            Icons.draw(ui.g, "crown", crest.x() + crest.w() / 2 - 4, crest.y() + 12, ui.look.cream);
+            Icons.draw(ui.g, "crown", crest.x() + crest.w() / 2 - 4, crest.y() + 10, ui.look.cream);
         }
         long waiting = state.wars().stream().filter(war -> war.stage() == War.Stage.REVIEW).count();
         for (int i = 0; i < pages.length; i++) {
-            Rect area = MainView.navigation(frame, i, pages.length);
+            Rect area = frame.entry(i, 0);
             ui.look.tab(ui, area, pages[i].icon, ui.t(pages[i].key()), pages[i] == page, ui.hover(area),
                 pages[i] == Page.WARS ? (int) waiting : 0, COLOR, frame.labels());
             if (!frame.labels()) {

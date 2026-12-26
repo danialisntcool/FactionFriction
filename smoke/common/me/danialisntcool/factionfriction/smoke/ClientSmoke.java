@@ -23,6 +23,7 @@ import me.danialisntcool.factionfriction.mc.McClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -31,6 +32,7 @@ import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -149,6 +151,10 @@ public final class ClientSmoke {
     }
 
     private static void plan() {
+        if (Boolean.getBoolean("ff.smoke.terrain")) {
+            terrain();
+            return;
+        }
         founding();
         neighbours();
         protection();
@@ -159,8 +165,59 @@ public final class ClientSmoke {
         profiles();
     }
 
-    private static void founding() {
-        server(50, () -> {
+    private static int ground(int x, int z) {
+        var level = host().level();
+        var pos = new BlockPos.MutableBlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+        while (level.getBlockState(pos.below()).is(BlockTags.LOGS)) {
+            pos.move(0, -1, 0);
+        }
+        return pos.getY();
+    }
+
+    private static void stand(int x, int z, int above, int yaw, int pitch) {
+        server(50, () -> command("tp @s " + x + ".5 " + (ground(x, z) + above) + " " + z + ".5 " + yaw + " " + pitch));
+        server(1, () -> {
+            var places = Borders.places();
+            long right = places.stream().filter(place -> place.getY() == ground(place.getX(), place.getZ())).count();
+            long buried = places.stream().filter(place -> place.getY() < ground(place.getX(), place.getZ())).count();
+            FactionMod.LOGGER.info("SMOKE borders {} pieces, {} on the ground, {} buried", places.size(), right, buried);
+            Smoke.check("borders.terrain", !places.isEmpty() && buried == 0 && right * 10 >= places.size() * 9);
+        });
+        then(2, () -> shot("terrain"));
+    }
+
+    private static void terrain() {
+        server(60, () -> {
+            command("gamemode creative");
+            command("time set 1000");
+            command("weather clear");
+            command("tp @s 8.5 " + (ground(8, 12) + 1) + " 12.5 180 20");
+        });
+        server(8, () -> {
+            var floor = new BlockPos(8, ground(8, 8) - 1, 8);
+            use(host(), new ItemStack(ModContent.table()), floor);
+            var table = new Site(state().port.world(), 8, floor.getY() + 1, 8);
+            Smoke.check("terrain.founded", core().membership.create(FactionMod.bridge().describe(host()), table, "Ironwood Compact", "",
+                0x2F6E4F, FlagArt.encode(Layouts.NORDIC.paint(0x2F6E4F, 0xF1E6CC, 0xA33A2A))) != null);
+            var land = new ArrayList<Long>();
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    land.add(ChunkRef.pack(x, z));
+                }
+            }
+            core().territory.change(FactionMod.bridge().describe(host()), ToServer.LandAction.CLAIM, state().port.world(), land);
+        });
+        stand(24, 24, 1, -45, 12);
+        stand(-8, -8, 1, 135, 12);
+        stand(28, 0, 1, -90, 15);
+        stand(40, 14, 1, 100, 12);
+        server(10, () -> command("time set 18000"));
+        stand(24, 24, 2, 45, 12);
+        then(6, () -> FactionClient.open(MainView.Tab.OVERVIEW));
+        then(2, () -> shot("menu"));
+    }
+
+    private static void founding() {        server(50, () -> {
             command("gamemode creative");
             command("time set 1000");
             command("weather clear");
@@ -350,7 +407,7 @@ public final class ClientSmoke {
         }
         look(14, "24.5 99 24.5 -45 14");
         then(2, () -> {
-            Smoke.check("borders.built", Borders.count() > 0);
+            Smoke.check("borders.built", Borders.visible());
             shot("borders_full");
             state().prefs.borderHeight.accept(Prefs.BorderHeight.HALF_BLOCK.name());
         });

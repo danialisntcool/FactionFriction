@@ -3,12 +3,22 @@ package me.danialisntcool.factionfriction.core.ui;
 import me.danialisntcool.factionfriction.core.model.FlagArt;
 
 public final class Look {
-    public record Frame(Rect window, Rect crest, Rect nav, Rect title, Rect body, Rect close, boolean labels) {}
+    public record Frame(Rect window, Rect crest, Rect nav, Rect foot, Rect title, Rect body, Rect close, int row, boolean labels) {
+        public Rect entry(int index, int groupsBefore) {
+            return new Rect(nav.x(), nav.y() + index * row + groupsBefore * GROUP, nav.w(), row);
+        }
+    }
 
     public static final Look STANDARD = new Look();
     public static final int HEADER = 16;
     public static final int GAP = 6;
+    public static final int SEAM = 12;
     private static final int EDGE = 5;
+    private static final int GROUP = 7;
+    private static final int FOOT = 28;
+    private static final int FOOT_NEEDS = 240;
+    private static final int[] SEAM_X = {0, 7, 15, 24, 31, 40, 49, 57, 66, 74, 83, 92, 100, 113};
+    private static final int[] SEAM_Y = {2, 6, 1, 7, 3, 8, 1, 5, 0, 6, 2, 7, 1, 5};
 
     private static final int WOOD = 0xFF4B3625;
     private static final int WOOD_LIGHT = 0xFF634932;
@@ -20,6 +30,8 @@ public final class Look {
     private static final int PANEL = 0xFFF1E9D5;
     private static final int STRIP = 0xFFD5C59F;
     private static final int BRASS = 0xFFC79A48;
+    private static final int GOLD = 0xFFE8B34C;
+    private static final int GOLD_LIGHT = 0xFFFFF2CF;
 
     public final int text = 0xFF2B231A;
     public final int muted = 0xFF6A5B44;
@@ -36,11 +48,12 @@ public final class Look {
     public final int tipText = 0xFFF3EAD5;
     public final int tipMuted = 0xFFC4B595;
     public final int cream = 0xFFEFE3C8;
-    public final int creamMuted = 0xFFBBA98B;
+    public final int creamMuted = 0xFFD2C2A4;
+    public final int gold = GOLD;
 
     private Look() {}
 
-    public Frame frame(int width, int height, int tabs) {
+    public Frame frame(int width, int height, int tabs, int groups, int tallestCrest) {
         int w = Math.min(580, width - 12);
         int h = Math.min(336, height - 12);
         Rect window = new Rect((width - w) / 2, (height - h) / 2, w, h);
@@ -48,11 +61,15 @@ public final class Look {
         boolean labels = w >= 400;
         Rect side = inner.left(labels ? 112 : 28);
         Rect page = inner.after(side.w());
-        int row = Math.max(13, Math.min(19, (side.h() - (labels ? 62 : 32) - 10) / Math.max(1, tabs)));
-        Rect nav = side.inset(0, side.h() - row * tabs - 6, 0, 6);
-        Rect crest = new Rect(side.x(), side.y(), side.w(), nav.y() - side.y());
+        int footed = labels && side.h() >= FOOT_NEEDS ? FOOT : 0;
+        int breaks = (groups - 1) * GROUP;
+        int row = Math.max(13, Math.min(19, (side.h() - footed - (labels ? 80 : 42) - breaks - 6) / tabs));
+        int list = row * tabs + breaks;
+        Rect crest = side.top(Math.min(labels ? tallestCrest : 42, side.h() - footed - list - 6));
+        Rect nav = new Rect(side.x(), crest.bottom() + 3, side.w(), list);
+        Rect foot = new Rect(side.x(), side.bottom() - footed, side.w(), footed);
         Rect title = page.inset(10, 0, 8, 0).top(26);
-        return new Frame(window, crest, nav, title, page.inset(8, 32, 8, 8), new Rect(page.right() - 23, page.y() + 6, 15, 15), labels);
+        return new Frame(window, crest, nav, foot, title, page.inset(8, 32, 8, 8), new Rect(page.right() - 23, page.y() + 6, 15, 15), row, labels);
     }
 
     public void dim(Ui ui) {
@@ -90,10 +107,11 @@ public final class Look {
         ui.g.fill(inner.x() - 1, inner.y() - 1, inner.w() + 2, inner.h() + 2, WOOD_DARK);
         ui.g.fill(side.x(), side.y(), side.w(), side.h(), LEATHER);
         ui.g.fill(page.x(), page.y(), page.w(), page.h(), PAGE);
-        ui.g.fill(side.x(), frame.nav().y() - 5, side.w(), 1, LEATHER_DARK);
-        ui.g.fill(side.x(), frame.nav().y() - 4, side.w(), 1, LEATHER_LIGHT);
-        stitch(ui, side.x() + 3, side.y() + 3, side.w() - 6, false, 0xFF6E4A42);
-        stitch(ui, side.x() + 3, side.bottom() - 4, side.w() - 6, false, 0xFF6E4A42);
+        cloth(ui, frame.crest(), faction);
+        if (frame.foot().h() > 0) {
+            ui.g.fill(frame.foot().x(), frame.foot().y(), frame.foot().w(), frame.foot().h(), LEATHER_DARK);
+            ui.g.fill(frame.foot().x(), frame.foot().y(), frame.foot().w(), 1, LEATHER_LIGHT);
+        }
         for (int i = 0; i < 4; i++) {
             ui.g.fill(page.x() + i, page.y(), 1, page.h(), (4 - i) * 14 << 24);
         }
@@ -101,6 +119,42 @@ public final class Look {
         ui.g.fill(page.x(), page.y() + 26, page.w(), 1, line);
         ui.g.fill(page.x(), page.y() + 27, page.w(), 2, opaque(faction));
         bracket(ui, window);
+    }
+
+    private void cloth(Ui ui, Rect crest, int faction) {
+        int base = shade(faction, 0.52f);
+        for (int i = 0; i < crest.w(); i++) {
+            int x = crest.x() + i;
+            int seam = crest.bottom() - SEAM + seam(i);
+            ui.g.fill(x, crest.y(), 1, seam - crest.y(), shade(base, 1 + 0.09f * (float) Math.sin(i / 5.5)));
+            ui.g.fill(x, seam, 1, 1, GOLD);
+            ui.g.fill(x, seam + 1, 1, 1, GOLD_LIGHT);
+            ui.g.fill(x, seam + 2, 1, 1, GOLD);
+            ui.g.fill(x, seam + 3, 1, 1, LEATHER_DARK);
+        }
+    }
+
+    private static int seam(int at) {
+        int knot = 1;
+        while (knot < SEAM_X.length - 1 && SEAM_X[knot] < at) {
+            knot++;
+        }
+        int from = SEAM_X[knot - 1];
+        return Math.round(SEAM_Y[knot - 1] + (SEAM_Y[knot] - SEAM_Y[knot - 1]) * (at - from) / (float) (SEAM_X[knot] - from));
+    }
+
+    public Rect plate(Ui ui, Rect area) {
+        ui.g.fill(area.x(), area.y(), area.w(), area.h(), WOOD_DARK);
+        ui.g.fill(area.x() + 1, area.y() + 1, area.w() - 2, area.h() - 2, 0xFF6E4A2E);
+        ui.g.fill(area.x() + 1, area.y() + 1, area.w() - 2, 1, 0xFF8A6140);
+        ui.g.fill(area.x() + 3, area.y() + 3, area.w() - 6, area.h() - 6, WOOD_DARK);
+        return area.inset(4);
+    }
+
+    public void groove(Ui ui, Rect above) {
+        int y = above.bottom() + GROUP / 2 - 1;
+        ui.g.fill(above.x() + 9, y, above.w() - 18, 1, LEATHER_DARK);
+        ui.g.fill(above.x() + 9, y + 1, above.w() - 18, 1, LEATHER_LIGHT);
     }
 
     public Rect sheet(Ui ui, Rect area, int faction) {
@@ -263,13 +317,6 @@ public final class Look {
         ui.g.fill(x + 1, y + 2, 1, 5, shade(color, 1.35f));
         ui.g.fill(x + 3, y + 10, 7, 1, shade(color, 0.65f));
         ui.g.fill(x + 10, y + 4, 1, 6, shade(color, 0.65f));
-    }
-
-    private void stitch(Ui ui, int x, int y, int length, boolean vertical, int color) {
-        for (int i = 0; i < length; i += 5) {
-            int dash = Math.min(3, length - i);
-            ui.g.fill(vertical ? x : x + i, vertical ? y + i : y, vertical ? 1 : dash, vertical ? dash : 1, color);
-        }
     }
 
     public static int opaque(int color) {
