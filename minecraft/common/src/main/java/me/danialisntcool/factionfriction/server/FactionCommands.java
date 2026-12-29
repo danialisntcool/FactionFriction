@@ -58,6 +58,9 @@ public final class FactionCommands {
                 .then(literal("claim").executes(context -> as(context, actor -> land(actor, LandAction.CLAIM))))
                 .then(literal("unclaim").executes(context -> as(context, actor -> land(actor, LandAction.UNCLAIM))))
                 .then(literal("list").executes(FactionCommands::list))
+                .then(literal("rally").executes(context -> as(context, actor -> core().comms.rally(actor))))
+                .then(literal("chat").executes(context -> as(context, actor -> core().comms.toggle(actor)))
+                    .then(argument("message", StringArgumentType.greedyString()).executes(FactionCommands::chat)))
                 .then(literal("admin").requires(Mc::operator)
                     .then(literal("panel").executes(context -> as(context, actor -> {
                         core().sync.open(actor.account(), ToClient.Page.ADMIN);
@@ -78,6 +81,12 @@ public final class FactionCommands {
                         .then(argument("value", StringArgumentType.greedyString())
                             .executes(context -> rule(context, text(context, "value"))))))));
         }
+        dispatcher.register(literal("fc").executes(context -> as(context, actor -> core().comms.toggle(actor)))
+            .then(argument("message", StringArgumentType.greedyString()).executes(FactionCommands::chat)));
+    }
+
+    private static int chat(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        return as(context, actor -> core().comms.say(actor, text(context, "message")));
     }
 
     private static String text(CommandContext<CommandSourceStack> context, String key) {

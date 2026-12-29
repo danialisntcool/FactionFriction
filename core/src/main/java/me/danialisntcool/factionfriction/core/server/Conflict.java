@@ -2,6 +2,7 @@ package me.danialisntcool.factionfriction.core.server;
 
 import me.danialisntcool.factionfriction.core.claim.Claim;
 import me.danialisntcool.factionfriction.core.model.ChunkRef;
+import me.danialisntcool.factionfriction.core.model.Clock;
 import me.danialisntcool.factionfriction.core.model.Faction;
 import me.danialisntcool.factionfriction.core.model.Permission;
 import me.danialisntcool.factionfriction.core.model.Site;
@@ -19,6 +20,8 @@ public final class Conflict {
     private static final long TICKS = 20L;
     private static final long MINUTE = 60_000L;
     private static final int RESYNC_SECONDS = 5;
+    private static final long RESTART_GRACE = 4 * MINUTE;
+    private static final long LATE = 5_000L;
 
     private final FactionServer server;
     private int resync;
@@ -114,11 +117,110 @@ public final class Conflict {
         return defender != null && isCapital(defender, siege.target);
     }
 
-    private boolean enoughOnline(Faction faction) {
-        int percent = server.rules.onlinePercent.get();
-        long online = server.port.online().stream()
+    private long online(Faction faction) {
+        return server.port.online().stream()
             .filter(actor -> !actor.spectator() && faction.members.containsKey(actor.persona())).count();
-        return percent == 0 || online > 0 && online * 100 >= faction.members.size() * (long) percent;
+    }
+
+    private boolean assembled(Faction faction) {
+        long online = online(faction);
+        return online > 0 && online * 100 >= faction.members.size() * (long) server.rules.onlinePercent.get();
+    }
+
+    private boolean enoughOnline(Faction faction) {
+        return server.rules.onlinePercent.get() == 0 || assembled(faction);
+    }
+
+    void restarted(long downtime) {
+        long until = server.port.now() + RESTART_GRACE;
+        for (Siege siege : server.realm.sieges.values()) {
+            siege.lastSeen.put(siege.attacker, until);
+            siege.lastSeen.put(siege.defender, until);
+            if (siege.paused()) {
+                siege.returnBy += downtime;
+            }
+        }
+    }
+
+    private boolean paused(Siege siege) {
+        long now = server.port.now();
+        long allowance = server.rules.returnMinutes.get() * MINUTE;
+        if (!siege.paused()) {
+            UUID gone = null;
+            for (UUID side : List.of(siege.attacker, siege.defender)) {
+                if (online(server.realm.faction(side)) > 0) {
+                    siege.lastSeen.put(side, now);
+                }
+                long seen = siege.lastSeen.computeIfAbsent(side, key -> now);
+                if (allowance > 0 && !siege.returned.contains(side) && now - seen >= server.rules.logoutSeconds.get() * 1000L
+                    && (gone == null || seen < siege.lastSeen.get(gone))) {
+                    gone = side;
+                }
+            }
+            if (gone == null) {
+                return false;
+            }
+            siege.pausedAt = server.port.ticks();
+            await(siege, gone, siege.lastSeen.get(gone) + server.rules.logoutSeconds.get() * 1000L);
+            return true;
+        }
+        Faction awaited = server.realm.faction(siege.awaited);
+        boolean late = now - siege.returnBy > LATE;
+        if (allowance == 0 || !late && (assembled(awaited) || now >= siege.returnBy && online(awaited) > 0)) {
+            UUID other = siege.enemyOf(siege.awaited);
+            siege.patience.put(siege.awaited, Math.max(0, siege.returnBy - now));
+            if (allowance > 0 && online(server.realm.faction(other)) == 0 && !siege.returned.contains(other)) {
+                await(siege, other, now);
+            } else {
+                resume(siege, awaited);
+            }
+        } else if (now >= siege.returnBy) {
+            forfeit(siege);
+        }
+        return true;
+    }
+
+    private void await(Siege siege, UUID side, long since) {
+        long left = siege.patience.computeIfAbsent(side, key -> server.rules.returnMinutes.get() * MINUTE);
+        siege.awaited = side;
+        siege.returnBy = since + left;
+        siege.hold = Siege.Hold.EMPTY;
+        siege.holdSeconds = 0;
+        server.realm.touch();
+        server.sync.markSieges();
+        Object[] args = {name(side), Clock.text((siege.returnBy - server.port.now() + 999) / 1000)};
+        announce(siege, "siege_paused", Tone.WAR, args);
+        news(siege, "siege_paused", args);
+    }
+
+    private void resume(Siege siege, Faction back) {
+        long rested = server.port.ticks() - siege.pausedAt;
+        siege.startsAt += rested;
+        siege.endsAt += rested;
+        siege.awaited = null;
+        siege.returned.addAll(siege.patience.keySet());
+        siege.lastSeen.clear();
+        server.realm.touch();
+        server.sync.markSieges();
+        announce(siege, "siege_resumed", Tone.WAR, back.name);
+    }
+
+    private void forfeit(Siege siege) {
+        boolean attackers = siege.awaited.equals(siege.defender);
+        War war = server.realm.wars.get(siege.war);
+        if (attackers && capital(siege)) {
+            server.wars.forfeit(war, server.realm.faction(siege.attacker), server.realm.faction(siege.defender));
+            return;
+        }
+        end(siege, attackers ? Siege.Outcome.ATTACKERS : Siege.Outcome.DEFENDERS, attackers ? "defenders_absent" : "attackers_absent");
+    }
+
+    void greet(Actor actor, Faction faction) {
+        for (Siege siege : server.realm.siegesOf(faction.id)) {
+            if (faction.id.equals(siege.awaited)) {
+                server.sync.notice(actor.account(), "siege_needs_you", Tone.WAR, Clock.text((siege.returnBy - server.port.now()) / 1000));
+            }
+        }
     }
 
     public boolean canPlace(Actor actor, Site camp) {
@@ -192,7 +294,7 @@ public final class Conflict {
         server.sync.markSieges();
         if (rules.prepSeconds.get() > 0) {
             announce(siege, "siege_declared", Tone.WAR, name(siege.attacker), name(siege.defender),
-                siege.target.centerX(), siege.target.centerZ(), minutes(rules.prepSeconds.get()));
+                siege.target.centerX(), siege.target.centerZ(), Clock.text(rules.prepSeconds.get()));
         } else {
             begin(siege);
         }
@@ -204,10 +306,6 @@ public final class Conflict {
         server.sync.markSieges();
         announce(siege, "siege_started", Tone.WAR, name(siege.attacker), name(siege.defender),
             siege.target.centerX(), siege.target.centerZ());
-    }
-
-    static String minutes(long seconds) {
-        return seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
     }
 
     void second() {
@@ -225,6 +323,8 @@ public final class Conflict {
                 || !realm.wars.containsKey(siege.war) || !siege.defender.equals(realm.claims.owner(siege.target))
                 || server.port.camp(siege.camp) == ServerPort.CampState.MISSING) {
                 end(siege, Siege.Outcome.CANCELLED, "siege_cancelled");
+            } else if (paused(siege)) {
+                continue;
             } else if (now >= siege.endsAt) {
                 expire(siege);
             } else if (now >= siege.startsAt) {
@@ -392,12 +492,7 @@ public final class Conflict {
         Faction attacker = realm.faction(siege.attacker);
         Faction defender = realm.faction(siege.defender);
         War war = realm.wars.get(siege.war);
-        if (attacker != null) {
-            server.mail.news(attacker, key, args);
-        }
-        if (defender != null) {
-            server.mail.news(defender, key, args);
-        }
+        news(siege, key, args);
         if (outcome == Siege.Outcome.CANCELLED || attacker == null || defender == null || war == null) {
             return;
         }
@@ -435,6 +530,15 @@ public final class Conflict {
     private String name(UUID faction) {
         Faction found = server.realm.faction(faction);
         return found == null ? "?" : found.name;
+    }
+
+    private void news(Siege siege, String key, Object... args) {
+        for (UUID side : List.of(siege.attacker, siege.defender)) {
+            Faction faction = server.realm.faction(side);
+            if (faction != null) {
+                server.mail.news(faction, key, args);
+            }
+        }
     }
 
     private void announce(Siege siege, String key, Tone tone, Object... args) {

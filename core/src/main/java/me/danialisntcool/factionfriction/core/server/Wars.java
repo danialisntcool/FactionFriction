@@ -114,6 +114,8 @@ public final class Wars {
         war.stage = War.Stage.ACTIVE;
         war.startedAt = server.port.now();
         attacker.shieldUntil = 0;
+        attacker.tableBy = 0;
+        defender.tableBy = 0;
         realm().touch();
         server.sync.markWars();
         server.sync.markSelf(attacker.id);
@@ -326,13 +328,22 @@ public final class Wars {
             int left = server.rules.tableStrength.get() - ++owner.tableDamage;
             realm().touch();
             if (left > 0) {
-                tell(war, "table_damaged", Tone.WAR, owner.name, left);
+                server.sync.markSieges();
+                if (server.rules.broadcast.get()) {
+                    server.tellEveryone("table_damaged", Tone.WAR, owner.name, left);
+                } else {
+                    tell(war, "table_damaged", Tone.WAR, owner.name, left);
+                }
                 return true;
             }
             win(war, realm().faction(side), owner, "war_table_broken", true);
             return false;
         }
         return !server.sync.deny(actor, "table_protected", owner.name);
+    }
+
+    void forfeit(War war, Faction winner, Faction loser) {
+        win(war, winner, loser, "war_forfeited", false);
     }
 
     private void win(War war, Faction winner, Faction loser, String key, boolean conquered) {
@@ -359,6 +370,9 @@ public final class Wars {
                 if (realm().claims.count(winner.id) < server.territory.claimLimit(winner)) {
                     server.territory.set(chunk, new Claim(winner.id, false));
                 }
+            }
+            if (table != null && realm().faction(loser.id) != null) {
+                server.territory.uproot(loser, table, 0);
             }
         }
         for (Faction side : List.of(winner, loser)) {

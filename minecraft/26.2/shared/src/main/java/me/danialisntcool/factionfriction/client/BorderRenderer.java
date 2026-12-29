@@ -8,7 +8,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class BorderRenderer {
     public static void submit(SubmitNodeCollector nodes, PoseStack poses, Vec3 camera) {
-        if (Borders.visible() && !McClient.hudHidden()) {
+        if (Borders.drawing() && !McClient.hudHidden()) {
             nodes.submitCustomGeometry(poses, RenderTypes.lightning(), (pose, out) ->
                 Borders.draw(camera.x, camera.y, camera.z, (x, y, z, argb) -> out.addVertex(pose, x, y, z).setColor(argb)));
         }

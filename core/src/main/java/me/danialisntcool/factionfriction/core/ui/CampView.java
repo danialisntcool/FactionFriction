@@ -3,6 +3,7 @@ package me.danialisntcool.factionfriction.core.ui;
 import me.danialisntcool.factionfriction.core.client.ClientState;
 import me.danialisntcool.factionfriction.core.client.FactionCard;
 import me.danialisntcool.factionfriction.core.model.ChunkRef;
+import me.danialisntcool.factionfriction.core.model.Clock;
 import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.net.ToServer;
 import me.danialisntcool.factionfriction.core.ui.tabs.WarTab;
@@ -88,7 +89,7 @@ public final class CampView extends View {
             ui.text("X " + chosen.chunk().centerX() + "  Z " + chosen.chunk().centerZ(), area.x() + 33, area.y() + 15, area.w() - 33, ui.look.muted);
         }
         int y = area.y() + 34;
-        if (chosen.problem().isEmpty()) {            y = ui.paragraph(ui.t("camp.plan", WarTab.clock(state.rules.prepSeconds.get()), WarTab.clock(state.rules.siegeSeconds.get()),
+        if (chosen.problem().isEmpty()) {            y = ui.paragraph(ui.t("camp.plan", Clock.text(state.rules.prepSeconds.get()), Clock.text(state.rules.siegeSeconds.get()),
                 state.rules.goal.get()), area.x(), y, area.w(), ui.look.text);
         } else {
             y = ui.paragraph(ui.t("notice." + chosen.problem(), defender == null ? "?" : defender.name()), area.x(), y, area.w(), ui.look.bad);

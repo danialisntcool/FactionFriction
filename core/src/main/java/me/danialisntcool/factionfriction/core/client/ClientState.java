@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class ClientState {
+    public record Call(ToClient.Rally rally, long until) {}
+
     public record Toast(String text, ToClient.Tone tone, long shownAt, long since, int times) {}
 
     private static final int TOAST_LIMIT = 5;
@@ -48,6 +50,7 @@ public final class ClientState {
     private List<ToClient.WarView> wars = List.of();
     private List<WarRecord> warLog = List.of();
     private final Map<UUID, ToClient.LetterView> letters = new HashMap<>();
+    private final Map<UUID, Call> calls = new LinkedHashMap<>();
     private ToClient.Dossier dossier;
     private boolean operator;
     private boolean bypass;
@@ -82,6 +85,7 @@ public final class ClientState {
         wars = List.of();
         warLog = List.of();
         letters.clear();
+        calls.clear();
         dossier = null;
         operator = false;
         connected = false;
@@ -140,6 +144,13 @@ public final class ClientState {
             port.show(new CampView(this, it));
         } else if (message instanceof ToClient.Notice it) {
             notice(it);
+        } else if (message instanceof ToClient.Talk it) {
+            if (cards.containsKey(it.faction())) {
+                port.talk(cards.get(it.faction()), it.name(), it.text());
+            }
+        } else if (message instanceof ToClient.Rally it) {
+            calls.remove(it.account());
+            calls.put(it.account(), new Call(it, System.currentTimeMillis() + it.seconds() * 1000L));
         } else if (message instanceof ToClient.Open it) {
             port.show(switch (it.page()) {
                 case ADMIN -> new AdminView(this);
@@ -250,6 +261,16 @@ public final class ClientState {
 
     public int secondsLeft(ToClient.SiegeView siege) {
         return (int) Math.max(0, siege.seconds() - (System.nanoTime() - siegesAt) / 1_000_000_000L);
+    }
+
+    public List<ToClient.Rally> rallies() {
+        if (calls.isEmpty() || !prefs.rallies.get() || own() == null) {
+            return List.of();
+        }
+        long now = System.currentTimeMillis();
+        calls.values().removeIf(call -> call.until() <= now);
+        String world = port.world();
+        return calls.values().stream().map(Call::rally).filter(rally -> rally.place().world().equals(world)).toList();
     }
 
     public ToClient.SiegeView ownSiege() {

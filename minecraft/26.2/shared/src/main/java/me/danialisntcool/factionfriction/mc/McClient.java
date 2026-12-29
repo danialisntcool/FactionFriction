@@ -1,6 +1,7 @@
 package me.danialisntcool.factionfriction.mc;
 
 import me.danialisntcool.factionfriction.client.FactionScreen;
+import me.danialisntcool.factionfriction.core.client.Eye;
 import me.danialisntcool.factionfriction.core.ui.View;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -45,6 +46,13 @@ public final class McClient {
 
     public static boolean hudHidden() {
         return Minecraft.getInstance().gui.hud.isHidden();
+    }
+
+    public static Eye eye() {
+        var minecraft = Minecraft.getInstance();
+        var camera = minecraft.gameRenderer.mainCamera();
+        var at = camera.position();
+        return new Eye(at.x, at.y, at.z, camera.yRot(), camera.xRot(), camera.getFov());
     }
 
     public static int modifiers() {

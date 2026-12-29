@@ -19,6 +19,7 @@ import java.util.UUID;
 public final class Territory {
     private static final int WORLD_EDGE = 1_875_000;
     private static final long SECONDS_PER_HOUR = 3600;
+    private static final long MINUTE = 60_000L;
 
     private final FactionServer server;
 
@@ -30,7 +31,7 @@ public final class Territory {
         var rules = server.rules;
         long limit = rules.claimBase.get() + (long) rules.claimPerMember.get() * faction.members.size()
             + rules.claimPerHour.get() * (faction.activeSeconds / SECONDS_PER_HOUR)
-            + (faction.table != null ? rules.claimTableBonus.get() : 0);
+            + (faction.home() != null ? rules.claimTableBonus.get() : 0);
         return (int) Math.max(0, Math.min(limit, rules.claimMax.get()) + faction.bonusLand);
     }
 
@@ -158,7 +159,7 @@ public final class Territory {
                 problem = "claim_siege";
                 continue;
             }
-            if (faction.table != null && faction.table.chunk().equals(chunk)) {
+            if (faction.home() != null && faction.home().chunk().equals(chunk)) {
                 problem = "claim_table";
                 continue;
             }
@@ -237,7 +238,12 @@ public final class Territory {
         if (!faction.permits(actor.persona(), Permission.EDIT_FACTION)) {
             return server.sync.deny(actor, "no_permission");
         }
-        return owner == null || owner.equals(faction.id) || server.sync.deny(actor, "protected");
+        if (faction.id.equals(owner)) {
+            return true;
+        }
+        String problem = owner != null ? "protected" : !faction.permits(actor.persona(), Permission.CLAIM) ? "no_permission"
+            : claimProblem(actor, faction, site.chunk());
+        return problem == null || server.sync.deny(actor, problem);
     }
 
     String settleProblem(Actor actor, Site site) {
@@ -294,23 +300,70 @@ public final class Territory {
             change(actor, LandAction.CLAIM, site.world(), List.of(site.chunk().packed()));
         }
         if (faction.id.equals(server.realm.claims.owner(site.chunk()))) {
-            faction.table = site;
-            faction.tableDamage = 0;
-            server.realm.touch();
-            server.sync.card(faction);
-            server.sync.markSelf(faction.id);
+            stand(faction, site);
             server.tell(faction, "table_set", Tone.GOOD, site.x(), site.z());
         }
     }
-    public void tableRemoved(Site site) {
+
+    private void stand(Faction faction, Site site) {
+        faction.table = site;
+        faction.lastTable = null;
+        faction.tableDamage = 0;
+        refreshed(faction);
+    }
+
+    private void refreshed(Faction faction) {
+        server.realm.touch();
+        server.sync.card(faction);
+        server.sync.markSelf(faction.id);
+    }
+
+    public void tableRemoved(Site site, int turn) {
         for (Faction faction : server.realm.factions.values()) {
             if (site.equals(faction.table)) {
-                faction.table = null;
-                server.realm.touch();
-                server.sync.card(faction);
-                server.sync.markSelf(faction.id);
-                server.tell(faction, "table_lost", Tone.BAD);
+                uproot(faction, site, turn);
             }
         }
+    }
+
+    void uproot(Faction faction, Site from, int turn) {
+        faction.table = null;
+        faction.lastTable = from;
+        faction.lastTurn = turn;
+        faction.tableBy = server.port.now() + server.rules.tableMinutes.get() * MINUTE;
+        refreshed(faction);
+        server.tell(faction, "table_moving", Tone.BAD, server.rules.tableMinutes.get());
+    }
+
+    void second() {
+        for (Faction faction : List.copyOf(server.realm.factions.values())) {
+            if (faction.lastTable != null && server.port.now() >= faction.tableBy) {
+                bringBack(faction);
+            }
+        }
+    }
+
+    private void bringBack(Faction faction) {
+        Site from = faction.lastTable;
+        UUID owner = server.realm.claims.owner(from.chunk());
+        Site spot = owner == null || owner.equals(faction.id) ? server.port.raiseTable(from, faction.lastTurn, false) : null;
+        if (spot == null) {
+            var nearest = server.realm.claims.land(faction.id).stream().min(Comparator
+                .comparing((ChunkRef chunk) -> !chunk.world().equals(from.world())).thenComparingLong(chunk -> distance(chunk, from.chunk())));
+            spot = nearest.map(chunk -> server.port.raiseTable(new Site(chunk.world(), chunk.centerX(), from.y(), chunk.centerZ()),
+                faction.lastTurn, true)).orElse(null);
+        }
+        if (spot == null) {
+            faction.lastTable = null;
+            refreshed(faction);
+            server.tell(faction, "table_lost", Tone.BAD);
+            return;
+        }
+        if (server.realm.claims.owner(spot.chunk()) == null) {
+            set(spot.chunk(), new Claim(faction.id, false));
+        }
+        stand(faction, spot);
+        server.tell(faction, "table_returned", Tone.INFO, spot.x(), spot.z());
+        server.mail.news(faction, "table_returned", spot.x(), spot.z());
     }
 }

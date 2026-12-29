@@ -54,7 +54,7 @@ public final class FactionTableBlock extends ModBlock {
     @Override
     protected void removed(BlockState state, ServerLevel level, BlockPos pos) {
         if (FactionMod.server() != null) {
-            FactionMod.server().territory.tableRemoved(Guard.site(level, pos));
+            FactionMod.server().territory.tableRemoved(Guard.site(level, pos), state.getValue(FACING).get2DDataValue());
         }
     }
 

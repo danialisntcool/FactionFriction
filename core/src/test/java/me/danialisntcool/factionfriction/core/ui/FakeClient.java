@@ -3,6 +3,8 @@ package me.danialisntcool.factionfriction.core.ui;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import me.danialisntcool.factionfriction.core.client.ClientPort;
+import me.danialisntcool.factionfriction.core.client.Eye;
+import me.danialisntcool.factionfriction.core.client.FactionCard;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -24,6 +26,7 @@ public final class FakeClient implements ClientPort {
 
     public final Map<String, BufferedImage> textures = new HashMap<>();
     public final List<byte[]> sent = new ArrayList<>();
+    public final List<String> talk = new ArrayList<>();
     public final UUID account;
     public View shown;
     public String clipboard = "";
@@ -136,6 +139,11 @@ public final class FakeClient implements ClientPort {
     }
 
     @Override
+    public Eye eye() {
+        return new Eye(24, 70, 24, 0, 0, 70);
+    }
+
+    @Override
     public boolean sample(int chunkX, int chunkZ, int[] argb) {
         if (Math.abs(chunkX) > 13 || Math.abs(chunkZ) > 10) {
             return false;
@@ -158,6 +166,11 @@ public final class FakeClient implements ClientPort {
 
     @Override
     public void announce(String text, int color) {}
+
+    @Override
+    public void talk(FactionCard faction, String name, String text) {
+        talk.add("[" + faction.tag() + "] " + name + ": " + text);
+    }
 
     @Override
     public void chime(me.danialisntcool.factionfriction.core.net.ToClient.Tone tone) {}

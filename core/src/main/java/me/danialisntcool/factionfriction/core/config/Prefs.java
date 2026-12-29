@@ -26,6 +26,7 @@ public final class Prefs extends Options {
     public final Option<Corner> siegeHud = choice("siegeScore", Corner.TOP, "Where the siege score is shown.");
     public final Option<Boolean> borderNotice = toggle("territoryNotice", true, "Show whose land you are entering.");
     public final Option<Boolean> glow = toggle("teammateGlow", true, "Outline teammates during a siege.");
+    public final Option<Boolean> rallies = toggle("rallyMarkers", true, "Show markers when a faction member rallies.");
 
     { section("notifications"); }
     public final Option<Boolean> notices = toggle("enabled", true, "Show notifications.");

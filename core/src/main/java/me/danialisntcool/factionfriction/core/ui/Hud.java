@@ -1,8 +1,10 @@
 package me.danialisntcool.factionfriction.core.ui;
 
 import me.danialisntcool.factionfriction.core.client.ClientState;
+import me.danialisntcool.factionfriction.core.client.Eye;
 import me.danialisntcool.factionfriction.core.client.FactionCard;
 import me.danialisntcool.factionfriction.core.config.Prefs;
+import me.danialisntcool.factionfriction.core.model.Clock;
 import me.danialisntcool.factionfriction.core.model.Tint;
 import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.ui.tabs.WarTab;
@@ -19,6 +21,7 @@ public final class Hud {
     private static final int HUD_NOTICES = 4;
     private static final int NOTICE = 210;
     private static final int PANEL = 0xC8141210;
+    private static final int ARRIVED = 5;
     private static final int LIGHT = 0xFFF3EBDA;
     private static final int SOFT = 0xFFBDB3A0;
 
@@ -26,6 +29,7 @@ public final class Hud {
         if (!state.connected()) {
             return;
         }
+        rallies(g, state, width, height);
         notices(g, state, width, height, inset, 0);
         ToClient.SiegeView siege = state.ownSiege();
         Prefs.Corner corner = state.prefs.siegeHud.get();
@@ -35,6 +39,39 @@ public final class Hud {
         if (state.prefs.borderNotice.get()) {
             title(g, state, width, height);
         }
+    }
+
+    private static void rallies(Canvas g, ClientState state, int width, int height) {
+        var rallies = state.rallies();
+        if (rallies.isEmpty()) {
+            return;
+        }
+        Eye eye = state.port.eye();
+        int color = 0xFF000000 | Tint.legible(state.own().color());
+        for (ToClient.Rally rally : rallies) {
+            double x = rally.place().x() + 0.5;
+            double y = rally.place().y() + 2.4;
+            double z = rally.place().z() + 0.5;
+            long distance = Math.round(eye.distance(x, y, z));
+            if (distance < ARRIVED) {
+                continue;
+            }
+            Eye.Spot spot = eye.project(x, y, z, width, height, 34, 58, 64);
+            int left = spot.x() - 7;
+            int top = spot.y() - 7;
+            g.fill(left - 1, top - 1, 16, 16, 0xFF141210);
+            g.fill(left, top, 14, 14, color);
+            g.head(rally.account(), left + 1, top + 1, 12);
+            g.fill(spot.x() - 1, top + 15, 2, 3, color);
+            label(g, rally.name(), spot.x(), top + 20, LIGHT);
+            label(g, state.port.translate("rally.distance", distance), spot.x(), top + 30, color);
+        }
+    }
+
+    private static void label(Canvas g, String text, int middle, int y, int color) {
+        int width = g.textWidth(text);
+        g.fill(middle - width / 2 - 2, y - 1, width + 4, 10, 0x90141210);
+        g.text(text, middle - width / 2, y, color, false);
     }
 
     private static Rect place(Prefs.Corner corner, int width, int height) {
@@ -56,7 +93,7 @@ public final class Hud {
         g.fill(area.x(), area.y(), area.w(), area.h(), PANEL);
         g.image(attacker.texture(), area.x() + 4, area.y() + 4, 16, 16, 0, 0, 1, 1, 0xFFFFFFFF);
         g.image(defender.texture(), area.right() - 20, area.y() + 4, 16, 16, 0, 0, 1, 1, 0xFFFFFFFF);
-        String clock = WarTab.clock(state.secondsLeft(siege));
+        String clock = Clock.text(state.secondsLeft(siege));
         int middle = area.x() + area.w() / 2;
         g.text(clock, middle - g.textWidth(clock) / 2, area.y() + 8, LIGHT, true);
         g.text(attacker.tag(), area.x() + 24, area.y() + 4, 0xFF000000 | Tint.legible(attacker.color()), true);
@@ -65,12 +102,13 @@ public final class Hud {
         String defense = Integer.toString(siege.defenseScore());
         g.text(defense, area.right() - 24 - g.textWidth(defense), area.y() + 13, LIGHT, true);
         bar(g, siege, attacker, defender, new Rect(area.x() + 4, area.y() + 24, area.w() - 8, 6));
-        String label = siege.preparing() || siege.tableInReach() || siege.hold() == Siege.Hold.EMPTY ? WarTab.objective(state, siege)
+        boolean resting = siege.preparing() || siege.awaited() != null;
+        String label = resting || siege.tableInReach() || siege.hold() == Siege.Hold.EMPTY ? WarTab.objective(state, siege)
             : state.port.translate("hud.hold." + siege.hold().name().toLowerCase(java.util.Locale.ROOT));
         List<String> lines = lines(g, label, area.w() - 8);
         g.fill(area.x(), area.bottom(), area.w(), lines.size() * 10 + 3, 0x90141210);
         for (int i = 0; i < lines.size(); i++) {
-            g.text(lines.get(i), middle - g.textWidth(lines.get(i)) / 2, area.bottom() + 2 + i * 10, siege.preparing() ? SOFT : 0xFFF2C27C, false);
+            g.text(lines.get(i), middle - g.textWidth(lines.get(i)) / 2, area.bottom() + 2 + i * 10, resting ? SOFT : 0xFFF2C27C, false);
         }
     }
 

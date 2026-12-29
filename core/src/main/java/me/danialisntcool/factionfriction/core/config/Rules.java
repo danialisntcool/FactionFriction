@@ -23,6 +23,8 @@ public final class Rules extends Options {
     public final Option<Integer> inviteMinutes = number("inviteMinutes", 15, 1, 10080, "Minutes before an invitation expires.");
     public final Option<Integer> allyLimit = number("allyLimit", 8, 0, 256, "Alliances a faction can hold at once.");
     public final Option<Boolean> announceFounding = toggle("announceFounding", true, "Tell everyone when a faction is founded or disbanded.");
+    public final Option<Integer> inactiveDays = number("inactiveDays", 7, 0, 3650, "Days without any member online before a faction is removed and its land is freed. 0 turns this off.");
+    public final Option<Integer> tableMinutes = number("tableMoveMinutes", 5, 1, 1440, "Minutes to put a picked up Faction Table somewhere else before it goes back.");
     public final Option<List<String>> blockedNames = list("blockedNames", List.of(), s -> true, "Words that cannot appear in a faction name or acronym.");
 
     { section("claims"); }
@@ -70,7 +72,7 @@ public final class Rules extends Options {
     public final Option<Integer> warLimit = number("warsPerFaction", 3, 1, 64, "Wars a faction can lead at once.");
     public final Option<Integer> graceMinutes = number("graceMinutes", 0, 0, 10080, "Minutes between the start of a war and the first siege.");
     public final Option<Integer> warDays = number("maxDays", 14, 0, 365, "Days before a war ends in a draw. 0 removes the limit.");
-    public final Option<Integer> tableStrength = number("tableStrength", 1, 1, 100, "Times the enemy must break the Faction Table to win the war.");
+    public final Option<Integer> tableStrength = number("tableBreaks", 5, 1, 100, "Times the enemy must break the Faction Table in one siege to win the war.");
     public final Option<Defeat> defeat = choice("defeat", Defeat.COLLAPSE, "COLLAPSE disbands the faction whose Faction Table is broken. CAPTURE gives the winner the land around it instead.");
     public final Option<Integer> defeatRadius = number("defeatRadius", 1, 0, 32, "Chunks around the broken Faction Table that go to the winner.");
     public final Option<Boolean> allyJoin = toggle("alliesCanHelp", true, "Alliances can be asked to join a war.");
@@ -84,6 +86,8 @@ public final class Rules extends Options {
     { section("sieges"); }
     public final Option<Boolean> sieges = toggle("enabled", true, "Allow sieges during a war.");
     public final Option<Integer> onlinePercent = number("onlinePercent", 50, 0, 100, "Share of each faction that must be online to start a siege.");
+    public final Option<Integer> returnMinutes = number("returnMinutes", 1440, 0, 43200, "Minutes a faction has to come back after everyone in it left a siege. It loses the siege after that. 0 turns this off.");
+    public final Option<Integer> logoutSeconds = number("logoutSeconds", 60, 5, 3600, "Seconds nobody of a faction must be online before the siege pauses.");
     public final Option<Integer> prepSeconds = number("preparationSeconds", 300, 0, 86400, "Seconds between starting a siege and the fighting.");
     public final Option<Integer> siegeSeconds = number("durationSeconds", 900, 10, 86400, "Seconds a siege lasts.");
     public final Option<Integer> goal = number("pointsToWin", 15, 1, 10000, "Points that end a siege early.");
@@ -107,6 +111,11 @@ public final class Rules extends Options {
     public final Option<Integer> inboxLimit = number("inboxLimit", 100, 10, 1000, "Messages kept in the inbox of a faction.");
     public final Option<Boolean> letters = toggle("betweenFactions", true, "Factions can send messages to each other.");
     public final Option<Integer> letterPause = number("cooldownSeconds", 5, 0, 3600, "Seconds between two messages from the same player.");
+    public final Option<Boolean> factionChat = toggle("factionChat", true, "Members can use a private faction chat.");
+    public final Option<Boolean> rally = toggle("rally", true, "Members can call their faction to where they stand.");
+    public final Option<Integer> rallySeconds = number("rallySeconds", 60, 5, 600, "Seconds a rally marker stays visible.");
+    public final Option<Integer> rallyPause = number("rallyCooldownSeconds", 10, 0, 3600, "Seconds before the same player can rally again.");
+
     { section("names"); }
     public final Option<Boolean> chatNames = toggle("chat", true, "Show faction flags and colors in chat.");
     public final Option<Boolean> headNames = toggle("aboveHeads", true, "Show faction flags and colors above players.");

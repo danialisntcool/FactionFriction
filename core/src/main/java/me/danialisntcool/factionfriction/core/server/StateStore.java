@@ -79,6 +79,10 @@ public final class StateStore {
     static JsonObject toJson(Realm realm) {
         var root = new JsonObject();
         root.addProperty("version", VERSION);
+        root.addProperty("heartbeat", realm.heartbeat);
+        var retired = new JsonObject();
+        realm.retired.forEach((persona, name) -> retired.addProperty(persona.toString(), name));
+        root.add("retired", retired);
         var factions = new JsonArray();
         realm.factions.values().forEach(faction -> factions.add(faction(faction, realm)));
         root.add("factions", factions);
@@ -133,6 +137,12 @@ public final class StateStore {
         tag.addProperty("losses", faction.losses);
         tag.addProperty("bonusLand", faction.bonusLand);
         tag.addProperty("tableDamage", faction.tableDamage);
+        tag.addProperty("activeAt", faction.activeAt);
+        if (faction.lastTable != null) {
+            tag.add("lastTable", site(faction.lastTable));
+            tag.addProperty("lastTurn", faction.lastTurn);
+            tag.addProperty("tableBy", faction.tableBy);
+        }
         if (faction.table != null) {
             tag.add("table", site(faction.table));
         }
@@ -319,6 +329,13 @@ public final class StateStore {
         tag.addProperty("defenseScore", siege.defenseScore);
         tag.addProperty("holdSeconds", siege.holdSeconds);
         tag.addProperty("started", siege.started);
+        put(tag, "awaited", siege.awaited);
+        tag.addProperty("returnBy", siege.returnBy);
+        tag.addProperty("pausedAt", siege.pausedAt);
+        var patience = new JsonObject();
+        siege.patience.forEach((side, left) -> patience.addProperty(side.toString(), left));
+        tag.add("patience", patience);
+        tag.add("returned", ids(siege.returned));
         return tag;
     }
 
@@ -392,6 +409,11 @@ public final class StateStore {
                 realm.bindings.put(UUID.fromString(entry.getKey()), faction);
             }
         });
+        realm.heartbeat = root.has("heartbeat") ? root.get("heartbeat").getAsLong() : 0;
+        if (root.has("retired")) {
+            root.getAsJsonObject("retired").entrySet()
+                .forEach(entry -> realm.retired.put(UUID.fromString(entry.getKey()), entry.getValue().getAsString()));
+        }
         var profiles = root.has("profiles") ? root.getAsJsonObject("profiles") : new JsonObject();
         profiles.entrySet().forEach(entry -> {
             var personas = new java.util.HashMap<String, UUID>();
@@ -422,6 +444,12 @@ public final class StateStore {
         faction.tableDamage = tag.has("tableDamage") ? tag.get("tableDamage").getAsInt() : 0;
         list(tag, "inbox").forEach(letter -> faction.inbox.addLast(readLetter(letter.getAsJsonObject())));
         faction.table = tag.has("table") ? site(tag.getAsJsonObject("table")) : null;
+        faction.activeAt = tag.has("activeAt") ? tag.get("activeAt").getAsLong() : 0;
+        if (tag.has("lastTable")) {
+            faction.lastTable = site(tag.getAsJsonObject("lastTable"));
+            faction.lastTurn = tag.get("lastTurn").getAsInt();
+            faction.tableBy = tag.get("tableBy").getAsLong();
+        }
         for (JsonElement element : tag.getAsJsonArray("ranks")) {
             var entry = element.getAsJsonObject();
             var rank = new Rank(id(entry, "id"), Rank.Kind.valueOf(entry.get("kind").getAsString()), entry.get("name").getAsString(),
@@ -457,6 +485,14 @@ public final class StateStore {
         siege.defenseScore = tag.get("defenseScore").getAsInt();
         siege.holdSeconds = tag.get("holdSeconds").getAsInt();
         siege.started = tag.get("started").getAsBoolean();
+        if (tag.has("patience")) {
+            siege.awaited = maybe(tag, "awaited");
+            siege.returnBy = tag.get("returnBy").getAsLong();
+            siege.pausedAt = tag.get("pausedAt").getAsLong();
+            tag.getAsJsonObject("patience").entrySet()
+                .forEach(entry -> siege.patience.put(UUID.fromString(entry.getKey()), entry.getValue().getAsLong()));
+            siege.returned.addAll(ids(tag, "returned"));
+        }
         return siege;
     }
 }

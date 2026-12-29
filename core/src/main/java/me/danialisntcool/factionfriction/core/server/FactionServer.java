@@ -16,6 +16,7 @@ import java.util.UUID;
 public final class FactionServer {
     private static final int TICKS_PER_SECOND = 20;
     private static final int GREETING_TICKS = 40;
+    private static final int UPKEEP_SECONDS = 60;
 
     public final ServerPort port;
     public final Rules rules;
@@ -30,8 +31,10 @@ public final class FactionServer {
     public final Conflict conflict;
     public final Protection protection;
     public final Personas personas;
+    public final Comms comms;
     private final Map<UUID, Long> greeted = new HashMap<>();
     private Set<UUID> activeFactions = new HashSet<>();
+    private int upkeep;
 
     public FactionServer(ServerPort port, Rules rules, Realm realm) {
         this.port = port;
@@ -47,10 +50,24 @@ public final class FactionServer {
         this.conflict = new Conflict(this);
         this.protection = new Protection(this);
         this.personas = new Personas(realm);
+        this.comms = new Comms(this);
     }
 
     public void start() {
-        realm.factions.values().forEach(territory::refreshForced);
+        long now = port.now();
+        long downtime = realm.heartbeat == 0 ? 0 : Math.max(0, now - realm.heartbeat);
+        for (Faction faction : realm.factions.values()) {
+            territory.refreshForced(faction);
+            faction.activeAt = faction.activeAt == 0 ? now : faction.activeAt + downtime;
+            faction.tableBy += downtime;
+        }
+        conflict.restarted(downtime);
+        realm.heartbeat = now;
+    }
+
+    public void stopping() {
+        realm.heartbeat = port.now();
+        realm.touch();
     }
 
     public void joined(UUID account) {
@@ -70,8 +87,20 @@ public final class FactionServer {
         sync.identity(actor);
     }
 
+    private void greet(Actor actor) {
+        Faction faction = realm.factionOf(actor.persona());
+        String lost = realm.retired.remove(actor.persona());
+        if (faction != null) {
+            conflict.greet(actor, faction);
+        } else if (lost != null) {
+            realm.touch();
+            sync.notice(actor.account(), "faction_inactive", Tone.BAD, lost, rules.inactiveDays.get());
+        }
+    }
+
     public void left(Actor actor) {
         greeted.remove(actor.account());
+        comms.left(actor.account());
         rested(actor.persona());
     }
 
@@ -98,7 +127,9 @@ public final class FactionServer {
     }
 
     private void second() {
+        realm.heartbeat = port.now();
         membership.expireInvites();
+        territory.second();
         wars.second();
         conflict.second();
         var active = new HashSet<UUID>();
@@ -106,6 +137,7 @@ public final class FactionServer {
             UUID faction = realm.factionId(actor.persona());
             if (faction != null && active.add(faction)) {
                 realm.faction(faction).activeSeconds++;
+                realm.faction(faction).activeAt = port.now();
                 realm.touch();
             }
         }
@@ -114,6 +146,10 @@ public final class FactionServer {
             changed.addAll(activeFactions);
             activeFactions = active;
             changed.stream().map(realm::faction).filter(java.util.Objects::nonNull).forEach(territory::refreshForced);
+        }
+        if (++upkeep >= UPKEEP_SECONDS) {
+            upkeep = 0;
+            membership.retireInactive();
         }
     }
 
@@ -131,6 +167,7 @@ public final class FactionServer {
             Long last = greeted.put(account, port.ticks());
             if (last == null || Math.abs(port.ticks() - last) >= GREETING_TICKS) {
                 joined(account);
+                greet(actor);
             }
         } else if (message instanceof ToServer.Create it) {
             membership.create(actor, it.table(), it.name(), it.tag(), it.color(), it.flag());
@@ -178,6 +215,8 @@ public final class FactionServer {
             admin.land(actor, it.faction(), it.world(), it.chunks());
         } else if (message instanceof ToServer.SetRule it) {
             setRule(actor, it.path(), it.value());
+        } else if (message instanceof ToServer.Rally) {
+            comms.rally(actor);
         }
     }
 

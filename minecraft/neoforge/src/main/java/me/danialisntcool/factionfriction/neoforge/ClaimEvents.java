@@ -1,5 +1,6 @@
 package me.danialisntcool.factionfriction.neoforge;
 
+import me.danialisntcool.factionfriction.FactionMod;
 import me.danialisntcool.factionfriction.compat.Compat;
 import me.danialisntcool.factionfriction.compat.TaczLink;
 import me.danialisntcool.factionfriction.server.Guard;
@@ -8,6 +9,7 @@ import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.EntityMobGriefingEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
@@ -41,6 +43,7 @@ final class ClaimEvents {
         });
         events.addListener(EventPriority.LOWEST, (ExplosionEvent.Detonate event) -> Guard.filterExplosion(event.getLevel(),
             event.getExplosion().getDirectSourceEntity(), event.getExplosion().getIndirectSourceEntity(), null, event.getAffectedBlocks()));
+        listen(events, ServerChatEvent.class, event -> FactionMod.divertsChat(event.getPlayer(), event.getRawText()));
         Compat.install("tacz", () -> TaczLink.install((type, refuses) -> listen(events, type.asSubclass(Event.class), refuses::test)));
     }
 

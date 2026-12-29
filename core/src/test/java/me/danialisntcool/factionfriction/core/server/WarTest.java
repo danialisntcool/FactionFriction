@@ -12,6 +12,7 @@ import me.danialisntcool.factionfriction.core.net.ToServer.AdminAction;
 import me.danialisntcool.factionfriction.core.net.ToServer.AllyAction;
 import me.danialisntcool.factionfriction.core.net.ToServer.LandAction;
 import me.danialisntcool.factionfriction.core.net.ToServer.WarAction;
+import me.danialisntcool.factionfriction.core.war.Siege;
 import me.danialisntcool.factionfriction.core.war.War;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WarTest {
+    private static final long MINUTE = 60_000L;
     private static final Site CAMP = new Site(FakePort.WORLD, 24, 64, 8);
 
     private final FakePort port = new FakePort();
@@ -141,8 +143,10 @@ class WarTest {
         assertTrue(server.realm.siegeAt(CAMP).inBreach(table.chunk()));
         assertTrue(server.conflict.capital(server.realm.siegeAt(CAMP)));
         assertTrue(server.wars.guardsTable(cy, table));
-        rules.tableStrength.accept("2");
-        assertTrue(server.wars.guardsTable(ada, table));
+        for (int left = 4; left > 0; left--) {
+            assertTrue(server.wars.guardsTable(ada, table));
+            assertEquals(List.of("Red Dawn", Integer.toString(left)), port.last(cy, ToClient.Notice.class).args());
+        }
         assertFalse(server.wars.guardsTable(ada, table));
         assertNull(server.realm.faction(red.id));
         assertEquals(1, iron.wins);
@@ -173,6 +177,7 @@ class WarTest {
     void aLostTableCanCostLandInsteadOfTheFaction() {
         rules.defeat.accept("CAPTURE");
         rules.defeatRadius.accept("1");
+        rules.tableStrength.accept("1");
         server.territory.change(bea, LandAction.CLAIM, FakePort.WORLD, List.of(ChunkRef.pack(3, 0), ChunkRef.pack(9, 0)));
         war();
         besiege();
@@ -182,6 +187,288 @@ class WarTest {
         assertEquals(iron.id, server.realm.claims.owner(new ChunkRef(FakePort.WORLD, 3, 0)));
         assertEquals(red.id, server.realm.claims.owner(new ChunkRef(FakePort.WORLD, 9, 0)));
         assertTrue(red.shieldUntil > port.now);
+        port.now += 5 * MINUTE;
+        seconds(1);
+        assertEquals(new ChunkRef(FakePort.WORLD, 9, 0), red.table.chunk());
+    }
+
+    private void seconds(int count) {
+        for (int i = 0; i < count; i++) {
+            port.ticks += 20;
+            port.now += 1000;
+            server.tick();
+        }
+    }
+
+    private void later(long millis) {
+        for (long end = port.now + millis; port.now < end; ) {
+            port.now = Math.min(end, port.now + 1000);
+            port.ticks += 20;
+            if (end - port.now < 3000 || port.now % 600_000 < 1000) {
+                server.tick();
+            }
+        }
+    }
+
+    private Siege battle() {
+        server.territory.change(bea, LandAction.CLAIM, FakePort.WORLD, List.of(ChunkRef.pack(1, 1)));
+        port.move(ada, 0, 1);
+        ada = port.actor(ada.account());
+        war();
+        var camp = new Site(FakePort.WORLD, 8, 64, 24);
+        port.camps.add(camp);
+        server.conflict.campPlaced(ada, camp);
+        seconds(1);
+        return server.realm.siegeAt(camp);
+    }
+
+    @Test
+    void aSiegePausesUntilTheMissingSideReturns() {
+        Siege siege = battle();
+        long left = siege.endsAt - port.ticks;
+        port.actors.remove(bea.account());
+        seconds(59);
+        assertFalse(siege.paused());
+        seconds(3);
+        assertEquals(red.id, siege.awaited);
+        assertFalse(siege.active(port.ticks));
+        assertTrue(port.notices(ada).contains("siege_paused"));
+        assertEquals("siege_paused", red.inbox.getFirst().title);
+        long rest = siege.endsAt - siege.pausedAt;
+        assertTrue(rest <= left - 59 * 20);
+        later(20 * 60 * MINUTE);
+        assertTrue(siege.paused());
+        port.put(bea);
+        seconds(1);
+        assertFalse(siege.paused());
+        assertEquals(rest, siege.endsAt - port.ticks);
+        assertTrue(port.notices(ada).contains("siege_resumed"));
+    }
+
+    @Test
+    void leavingAgainNeverStartsANewTimer() {
+        Siege siege = battle();
+        port.actors.remove(bea.account());
+        seconds(62);
+        assertTrue(siege.paused());
+        port.put(bea);
+        seconds(2);
+        port.actors.remove(bea.account());
+        seconds(120);
+        assertFalse(siege.paused());
+        seconds(rules.siegeSeconds.get());
+        assertFalse(server.realm.sieges.containsKey(siege.id));
+    }
+
+    @Test
+    void aSideThatStaysAwayLosesTheSiege() {
+        Siege siege = battle();
+        port.actors.remove(bea.account());
+        seconds(62);
+        later(24 * 60 * MINUTE);
+        assertFalse(server.realm.sieges.containsKey(siege.id));
+        assertEquals(iron.id, server.realm.claims.owner(siege.target));
+        assertTrue(port.notices(ada).contains("defenders_absent"));
+        assertNotNull(server.realm.faction(red.id));
+        assertFalse(server.realm.wars.isEmpty());
+    }
+
+    @Test
+    void attackersLoseWhenTheyStayAwayToo() {
+        Siege siege = battle();
+        port.actors.remove(ada.account());
+        seconds(62);
+        assertEquals(iron.id, siege.awaited);
+        later(24 * 60 * MINUTE);
+        assertFalse(server.realm.sieges.containsKey(siege.id));
+        assertEquals(red.id, server.realm.claims.owner(siege.target));
+        assertTrue(port.notices(bea).contains("attackers_absent"));
+    }
+
+    @Test
+    void abandoningTheTableChunkLosesTheWarButNotTheFaction() {
+        war();
+        besiege();
+        port.actors.remove(bea.account());
+        seconds(62);
+        later(24 * 60 * MINUTE);
+        assertTrue(server.realm.wars.isEmpty());
+        assertEquals(1, iron.wins);
+        assertNotNull(red.table);
+        assertTrue(port.notices(ada).contains("war_forfeited"));
+    }
+
+    @Test
+    void aPauseIsNotLostWhileTheOtherSideSleeps() {
+        Siege siege = battle();
+        port.actors.remove(bea.account());
+        seconds(62);
+        port.actors.remove(ada.account());
+        later(10 * 60 * MINUTE);
+        port.put(bea);
+        seconds(1);
+        assertEquals(iron.id, siege.awaited);
+        assertEquals(24 * 60 * MINUTE, siege.returnBy - port.now);
+        port.actors.remove(bea.account());
+        later(60 * MINUTE);
+        port.put(ada);
+        seconds(1);
+        assertEquals(red.id, siege.awaited);
+        assertTrue(siege.returnBy - port.now <= 14 * 60 * MINUTE);
+        port.put(bea);
+        seconds(1);
+        assertFalse(siege.paused());
+    }
+
+    @Test
+    void halfTheMembersMustReturnUntilTheTimerEnds() {
+        for (String name : List.of("Eve", "Fay", "Gil")) {
+            Actor recruit = port.join(name, 2, 0);
+            server.membership.invite(bea, name);
+            assertTrue(server.membership.answer(recruit, red.id, true));
+        }
+        Siege siege = battle();
+        for (Actor member : List.copyOf(port.actors.values())) {
+            if (red.members.containsKey(member.persona())) {
+                port.actors.remove(member.account());
+            }
+        }
+        seconds(62);
+        port.put(bea);
+        seconds(5);
+        assertTrue(siege.paused());
+        port.join("Eve", 2, 0);
+        seconds(1);
+        assertFalse(siege.paused());
+    }
+
+    @Test
+    void whoeverIsOnlineAtTheEndOfTheTimerFightsOn() {
+        for (String name : List.of("Eve", "Fay", "Gil")) {
+            Actor recruit = port.join(name, 2, 0);
+            server.membership.invite(bea, name);
+            assertTrue(server.membership.answer(recruit, red.id, true));
+        }
+        Siege siege = battle();
+        for (Actor member : List.copyOf(port.actors.values())) {
+            if (red.members.containsKey(member.persona())) {
+                port.actors.remove(member.account());
+            }
+        }
+        seconds(62);
+        port.put(bea);
+        later(siege.returnBy - port.now - 2000);
+        assertTrue(siege.paused());
+        seconds(3);
+        assertFalse(siege.paused());
+        assertTrue(server.realm.sieges.containsKey(siege.id));
+    }
+
+    @Test
+    void timersDoNotRunWhileTheServerIsOff(@TempDir Path folder) throws Exception {
+        Siege siege = battle();
+        port.actors.remove(bea.account());
+        seconds(62);
+        long left = siege.returnBy - port.now;
+        server.stopping();
+        var store = new StateStore(folder.resolve("state.json"));
+        store.save(server.realm);
+        port.now += 9 * 24 * 60 * MINUTE;
+        Realm loaded = store.load();
+        assertEquals(StateStore.toJson(server.realm), StateStore.toJson(loaded));
+        server = new FactionServer(port, rules, loaded);
+        server.start();
+        Siege kept = loaded.sieges.get(siege.id);
+        assertEquals(left, kept.returnBy - port.now);
+        seconds(120);
+        assertTrue(kept.paused());
+        assertEquals(3, loaded.factions.size());
+    }
+
+    @Test
+    void aMovedTableMustBePlacedOrGoesBack() {
+        Site home = red.table;
+        assertFalse(server.wars.guardsTable(bea, home));
+        server.territory.tableRemoved(home, 2);
+        port.tables.remove(home);
+        assertNull(red.table);
+        assertEquals(0, server.territory.change(bea, LandAction.UNCLAIM, FakePort.WORLD, List.of(home.chunk().packed())));
+        port.now += 4 * MINUTE;
+        seconds(1);
+        assertNull(red.table);
+        port.now += MINUTE;
+        seconds(1);
+        assertEquals(home, red.table);
+        assertTrue(port.tables.contains(home));
+        assertTrue(port.notices(bea).contains("table_returned"));
+        server.territory.tableRemoved(home, 2);
+        bea = port.move(bea, 3, 0);
+        var next = new Site(FakePort.WORLD, 56, 64, 8);
+        assertTrue(server.territory.canPlaceTable(bea, next));
+        server.territory.tablePlaced(bea, next);
+        assertEquals(next, red.table);
+        port.now += 10 * MINUTE;
+        seconds(1);
+        assertEquals(next, red.table);
+    }
+
+    @Test
+    void aWarSendsAMovingTableHome() {
+        Site home = red.table;
+        server.territory.tableRemoved(home, 0);
+        war();
+        seconds(1);
+        assertEquals(home, red.table);
+    }
+
+    @Test
+    void emptyFactionsAreClearedAfterAWeek() {
+        port.actors.remove(bea.account());
+        later(6 * 24 * 60 * MINUTE);
+        seconds(61);
+        assertNotNull(server.realm.faction(red.id));
+        later(24 * 60 * MINUTE);
+        seconds(61);
+        assertNull(server.realm.faction(red.id));
+        assertNotNull(server.realm.faction(iron.id));
+        assertEquals(0, server.realm.claims.count(red.id));
+        port.put(bea);
+        server.handle(bea.account(), new ToServer.Hello(1));
+        assertTrue(port.notices(bea).contains("faction_inactive"));
+    }
+
+    @Test
+    void factionChatStaysInTheFaction() {
+        server.membership.invite(ada, "Dov");
+        assertTrue(server.membership.answer(dov, iron.id, true));
+        assertTrue(server.comms.say(ada, "Meet at the \u00a7cbridge\n"));
+        assertEquals("Meet at the cbridge", port.last(dov, ToClient.Talk.class).text());
+        assertNotNull(port.last(ada, ToClient.Talk.class));
+        assertNull(port.last(bea, ToClient.Talk.class));
+        assertFalse(server.comms.say(ada, "   "));
+        assertTrue(server.comms.toggle(dov));
+        assertTrue(server.comms.tuned(dov.account()));
+        server.membership.kick(ada, dov.persona());
+        assertFalse(server.comms.say(dov, "Still a secret"));
+        assertFalse(server.comms.tuned(dov.account()));
+        rules.factionChat.accept("false");
+        assertFalse(server.comms.toggle(ada));
+    }
+
+    @Test
+    void aRallyShowsTheWay() {
+        assertFalse(server.comms.rally(ada));
+        assertTrue(port.notices(ada).contains("rally_nobody"));
+        server.membership.invite(ada, "Dov");
+        assertTrue(server.membership.answer(dov, iron.id, true));
+        server.handle(ada.account(), ToServer.decode(ToServer.encode(new ToServer.Rally())));
+        var call = port.last(dov, ToClient.Rally.class);
+        assertEquals("Ada", call.name());
+        assertEquals(new ChunkRef(FakePort.WORLD, 0, 0), call.place().chunk());
+        assertNull(port.last(bea, ToClient.Rally.class));
+        assertFalse(server.comms.rally(ada));
+        port.now += 10_000;
+        assertTrue(server.comms.rally(ada));
     }
 
     @Test
@@ -306,8 +593,10 @@ class WarTest {
         var json = StateStore.toJson(server.realm);
         json.remove("wars");
         json.remove("warLog");
+        json.remove("heartbeat");
+        json.remove("retired");
         for (var element : json.getAsJsonArray("factions")) {
-            for (String key : List.of("inbox", "bonusLand", "tableDamage")) {
+            for (String key : List.of("inbox", "bonusLand", "tableDamage", "activeAt")) {
                 element.getAsJsonObject().remove(key);
             }
             for (var rank : element.getAsJsonObject().getAsJsonArray("ranks")) {

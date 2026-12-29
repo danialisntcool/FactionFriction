@@ -10,11 +10,14 @@ import me.danialisntcool.factionfriction.core.server.Actor;
 import me.danialisntcool.factionfriction.core.server.ServerPort;
 import me.danialisntcool.factionfriction.mc.Mc;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -102,6 +105,34 @@ public final class ServerBridge implements ServerPort {
         var level = Mc.level(minecraft, site.world());
         var pos = new BlockPos(site.x(), site.y(), site.z());
         return level != null && level.hasChunkAt(pos) && level.getBlockState(pos).is(ModContent.table());
+    }
+
+    @Override
+    public Site raiseTable(Site site, int turn, boolean surface) {
+        var level = Mc.level(minecraft, site.world());
+        if (level == null) {
+            return null;
+        }
+        var pos = new BlockPos(site.x(), site.y(), site.z());
+        level.getChunk(pos);
+        if (surface) {
+            pos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos);
+        }
+        if (!level.isInWorldBounds(pos)) {
+            return null;
+        }
+        if (!level.getBlockState(pos).isAir()) {
+            level.destroyBlock(pos, true);
+        }
+        var state = ModContent.table().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, Direction.from2DDataValue(turn));
+        level.setBlock(pos, state, Block.UPDATE_ALL);
+        return level.getBlockState(pos).is(ModContent.table()) ? Guard.site(level, pos) : null;
+    }
+
+    @Override
+    public Site place(UUID account) {
+        ServerPlayer player = minecraft.getPlayerList().getPlayer(account);
+        return player == null ? null : Guard.site(player.level(), player.blockPosition());
     }
 
     @Override

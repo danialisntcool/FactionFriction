@@ -4,7 +4,9 @@ import me.danialisntcool.factionfriction.core.model.ChunkRef;
 import me.danialisntcool.factionfriction.core.model.Site;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class Siege {
@@ -18,8 +20,8 @@ public final class Siege {
     public final ChunkRef target;
     public final UUID attacker;
     public final UUID defender;
-    public final long startsAt;
-    public final long endsAt;
+    public long startsAt;
+    public long endsAt;
     public final int goal;
     public final int breachRadius;
     public final int combatRadius;
@@ -31,6 +33,12 @@ public final class Siege {
     public Hold hold = Hold.EMPTY;
     public boolean started;
     public final Map<String, Long> recentKills = new HashMap<>();
+    public UUID awaited;
+    public long returnBy;
+    public long pausedAt;
+    public final Map<UUID, Long> patience = new HashMap<>();
+    public final Set<UUID> returned = new HashSet<>();
+    public final Map<UUID, Long> lastSeen = new HashMap<>();
 
     public Siege(UUID id, UUID war, Site camp, ChunkRef target, UUID attacker, UUID defender, long startsAt, long endsAt,
                  int goal, int breachRadius, int combatRadius, int campStrength) {
@@ -50,7 +58,15 @@ public final class Siege {
     }
 
     public boolean active(long time) {
-        return time >= startsAt && time < endsAt;
+        return awaited == null && time >= startsAt && time < endsAt;
+    }
+
+    public boolean paused() {
+        return awaited != null;
+    }
+
+    public UUID enemyOf(UUID side) {
+        return attacker.equals(side) ? defender : attacker;
     }
 
     public boolean involves(UUID faction) {

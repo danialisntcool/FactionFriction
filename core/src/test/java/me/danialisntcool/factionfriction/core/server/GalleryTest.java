@@ -264,6 +264,21 @@ class GalleryTest {
         var canvas = new ImageCanvas(537, 327, 2, world.client.textures);
         Hud.draw(canvas, world.state, 537, 327, false, 0);
         write(canvas.image, "hud");
+        world.state.toasts.clear();
+        world.state.receive(new ToClient.Rally(world.tamsin.account(), "Tamsin", new Site(FakePort.WORLD, 10, 68, 60), 60));
+        world.state.receive(new ToClient.Rally(world.quill.account(), "Quill", new Site(FakePort.WORLD, 300, 64, -90), 60));
+        world.port.actors.remove(world.bea.account());
+        for (int i = 0; i < 62; i++) {
+            world.port.ticks += 20;
+            world.port.now += 1000;
+            world.server.tick();
+        }
+        world.port.inbox.get(world.ada.account()).forEach(world.state::receive);
+        world.state.toasts.clear();
+        assertNotNull(world.state.ownSiege().awaited());
+        canvas = new ImageCanvas(537, 327, 2, world.client.textures);
+        Hud.draw(canvas, world.state, 537, 327, false, 0);
+        write(canvas.image, "hud_rally_paused");
         assertTrue(world.state.glows(world.tamsin.account()));
         assertFalse(world.state.glows(world.bea.account()));
         assertEquals(me.danialisntcool.factionfriction.core.model.Tint.legible(0x2F6E4F), world.state.glowColor(world.tamsin.account()));

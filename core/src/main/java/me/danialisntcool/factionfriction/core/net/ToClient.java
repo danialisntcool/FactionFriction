@@ -109,16 +109,17 @@ public interface ToClient {
 
     record SiegeView(UUID id, UUID war, Site camp, ChunkRef target, UUID attacker, UUID defender, boolean preparing, int seconds,
                      int attackScore, int defenseScore, int goal, int breach, int combat, int campHealth, int campStrength,
-                     Siege.Hold hold, int holdSeconds, boolean participant, boolean capital, boolean tableInReach) {
+                     Siege.Hold hold, int holdSeconds, boolean participant, boolean capital, boolean tableInReach, int tableLeft, UUID awaited) {
         static void write(Wire.Out out, SiegeView it) {
             out.id(it.id).id(it.war).site(it.camp).chunk(it.target).id(it.attacker).id(it.defender).flag(it.preparing).var(it.seconds)
                 .var(it.attackScore).var(it.defenseScore).var(it.goal).var(it.breach).var(it.combat).var(it.campHealth)
                 .var(it.campStrength).choice(it.hold).var(it.holdSeconds).flag(it.participant)
-                .flag(it.capital).flag(it.tableInReach);
+                .flag(it.capital).flag(it.tableInReach).var(it.tableLeft).optionalId(it.awaited);
         }
         static SiegeView read(Wire.In in) {
             return new SiegeView(in.id(), in.id(), in.site(), in.chunk(), in.id(), in.id(), in.flag(), in.var(), in.var(), in.var(),
-                in.var(), in.var(), in.var(), in.var(), in.var(), in.choice(Siege.Hold.class), in.var(), in.flag(), in.flag(), in.flag());
+                in.var(), in.var(), in.var(), in.var(), in.var(), in.choice(Siege.Hold.class), in.var(), in.flag(), in.flag(), in.flag(),
+                in.var(), in.optionalId());
         }
     }
 
@@ -225,13 +226,21 @@ public interface ToClient {
         public void write(Wire.Out out) { out.text(key).choice(tone).list(args, Wire.Out::text); }
     }
 
+    record Talk(UUID faction, String name, String rank, int rankColor, String text) implements ToClient {
+        public void write(Wire.Out out) { out.id(faction).text(name).text(rank).int32(rankColor).text(text); }
+    }
+
+    record Rally(UUID account, String name, Site place, int seconds) implements ToClient {
+        public void write(Wire.Out out) { out.id(account).text(name).site(place).var(seconds); }
+    }
+
     record Open(Page page) implements ToClient {
         public void write(Wire.Out out) { out.choice(page); }
     }
 
     List<Class<? extends ToClient>> TYPES = List.of(RuleSet.class, Card.class, Gone.class, Identities.class, Self.class,
         Region.class, ClearLand.class, SiegeBoard.class, SiegeLog.class, Camp.class, Notice.class, Open.class,
-        WarBoard.class, WarLog.class, Mail.class, MailGone.class, Settle.class, Dossier.class);
+        WarBoard.class, WarLog.class, Mail.class, MailGone.class, Settle.class, Dossier.class, Talk.class, Rally.class);
 
     List<Function<Wire.In, ToClient>> READERS = List.of(
         in -> new RuleSet(in.list(1024, Setting::read), in.flag(), in.flag()),
@@ -254,7 +263,9 @@ public interface ToClient {
         in -> new MailGone(in.list(MANY, Wire.In::id)),
         in -> new Settle(in.site()),
         in -> new Dossier(in.id(), in.list(MANY, MemberView::read), in.list(256, RankView::read), in.var(), in.var(), in.var(), in.var(),
-            in.int32(), in.int64()));
+            in.int32(), in.int64()),
+        in -> new Talk(in.id(), in.text(64), in.text(64), in.int32(), in.text(1024)),
+        in -> new Rally(in.id(), in.text(64), in.site(), in.var()));
 
     static byte[] encode(ToClient message) {
         var out = new Wire.Out().var(TYPES.indexOf(message.getClass()));

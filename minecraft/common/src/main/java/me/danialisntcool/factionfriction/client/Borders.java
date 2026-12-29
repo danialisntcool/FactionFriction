@@ -3,6 +3,7 @@ package me.danialisntcool.factionfriction.client;
 import me.danialisntcool.factionfriction.core.client.ClientState;
 import me.danialisntcool.factionfriction.core.client.FactionCard;
 import me.danialisntcool.factionfriction.core.config.Prefs;
+import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.mc.Mc;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -31,6 +32,8 @@ public final class Borders {
     private static final float EDGE_GLOW = 0.45f;
     private static final float WALL_GLOW = 0.1f;
     private static final float PULSE_SECONDS = 4;
+    private static final float BEAM_HEIGHT = 64;
+    private static final float BEAM_WIDTH = 0.35f;
 
     private static final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
     private static List<Wall> walls = List.of();
@@ -56,6 +59,10 @@ public final class Borders {
 
     public static boolean visible() {
         return !walls.isEmpty();
+    }
+
+    static boolean drawing() {
+        return visible() || !FactionClient.state().rallies().isEmpty();
     }
 
     public static List<BlockPos> places() {
@@ -171,6 +178,18 @@ public final class Borders {
             sheet(out, x0, z0, x1, z1, y, y + LINE, edge, edge);
             sheet(out, x0, z0, x1, z1, y + LINE, y + height, tint(body, glow), tint(body, glow * CREST));
         }
+        for (ToClient.Rally rally : FactionClient.state().rallies()) {
+            beam(rally, cameraX, cameraY, cameraZ, out);
+        }
+    }
+
+    private static void beam(ToClient.Rally rally, double cameraX, double cameraY, double cameraZ, Vertex out) {
+        float x = (float) (rally.place().x() + 0.5 - cameraX);
+        float y = (float) (rally.place().y() - cameraY);
+        float z = (float) (rally.place().z() + 0.5 - cameraZ);
+        int color = bright(FactionClient.state().own().color(), EDGE_GLOW);
+        sheet(out, x - BEAM_WIDTH, z, x + BEAM_WIDTH, z, y, y + BEAM_HEIGHT, tint(color, 0.8f), tint(color, 0));
+        sheet(out, x, z - BEAM_WIDTH, x, z + BEAM_WIDTH, y, y + BEAM_HEIGHT, tint(color, 0.8f), tint(color, 0));
     }
 
     private static int bright(int color, float white) {

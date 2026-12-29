@@ -10,6 +10,7 @@ import me.danialisntcool.factionfriction.core.client.ClientState;
 import me.danialisntcool.factionfriction.core.client.FactionCard;
 import me.danialisntcool.factionfriction.core.config.Prefs;
 import me.danialisntcool.factionfriction.core.net.ToClient;
+import me.danialisntcool.factionfriction.core.net.ToServer;
 import me.danialisntcool.factionfriction.core.ui.Canvas;
 import me.danialisntcool.factionfriction.core.ui.Hud;
 import me.danialisntcool.factionfriction.core.ui.MainView;
@@ -29,11 +30,13 @@ import java.util.function.Consumer;
 
 public final class FactionClient {
     private static final int KEY_G = 71;
+    private static final int KEY_PERIOD = 46;
     private static final int EFFECT_ROW = 26;
 
     private static KeyMapping menuKey;
     private static KeyMapping mapKey;
     private static KeyMapping inboxKey;
+    private static KeyMapping rallyKey;
     private static ClientState state;
     private static Consumer<byte[]> sender;
 
@@ -56,8 +59,9 @@ public final class FactionClient {
             menuKey = McClient.key("key.factionfriction.open", KEY_G);
             inboxKey = McClient.key("key.factionfriction.inbox", InputConstants.UNKNOWN.getValue());
             mapKey = McClient.key("key.factionfriction.map", InputConstants.UNKNOWN.getValue());
+            rallyKey = McClient.key("key.factionfriction.rally", KEY_PERIOD);
         }
-        return new KeyMapping[] {menuKey, mapKey, inboxKey};
+        return new KeyMapping[] {menuKey, mapKey, inboxKey, rallyKey};
     }
 
     private static Path prefsFile() {
@@ -113,6 +117,13 @@ public final class FactionClient {
         }
         while (inboxKey.consumeClick()) {
             open(MainView.Tab.INBOX);
+        }
+        while (rallyKey.consumeClick()) {
+            if (state.own() == null) {
+                state.tell("found_first", ToClient.Tone.INFO);
+            } else {
+                state.send(new ToServer.Rally());
+            }
         }
     }
 

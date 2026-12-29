@@ -2,10 +2,14 @@ package me.danialisntcool.factionfriction.client;
 
 import me.danialisntcool.factionfriction.FactionMod;
 import me.danialisntcool.factionfriction.core.client.ClientPort;
+import me.danialisntcool.factionfriction.core.client.Eye;
+import me.danialisntcool.factionfriction.core.client.FactionCard;
+import me.danialisntcool.factionfriction.core.model.Tint;
 import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.ui.View;
 import me.danialisntcool.factionfriction.mc.Mc;
 import me.danialisntcool.factionfriction.mc.McClient;
+import me.danialisntcool.factionfriction.server.NameTags;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -145,6 +149,11 @@ final class ClientBridge implements ClientPort {
     }
 
     @Override
+    public Eye eye() {
+        return McClient.eye();
+    }
+
+    @Override
     public boolean sample(int chunkX, int chunkZ, int[] argb) {
         if (minecraft.level == null || minecraft.player == null) {
             return false;
@@ -175,6 +184,15 @@ final class ClientBridge implements ClientPort {
 
     private void play(SoundEvent sound, float pitch) {
         minecraft.getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch, 0.35f));
+    }
+
+    @Override
+    public void talk(FactionCard faction, String name, String text) {
+        if (minecraft.player != null) {
+            McClient.chat(NameTags.faction(faction.id().toString(), faction.tag(), faction.color())
+                .append(Component.literal(" " + name + ": ").withStyle(style -> style.withColor(Tint.legible(faction.color()))))
+                .append(Component.literal(text).withStyle(style -> style.withColor(0xE8DFC8))));
+        }
     }
 
     @Override

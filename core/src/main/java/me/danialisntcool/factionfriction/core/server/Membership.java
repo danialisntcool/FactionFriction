@@ -19,6 +19,7 @@ import java.util.UUID;
 
 public final class Membership {
     private static final long MINUTE = 60_000L;
+    private static final long DAY = 86_400_000L;
 
     private final FactionServer server;
     private final Map<UUID, Map<UUID, Long>> invites = new HashMap<>();
@@ -223,6 +224,21 @@ public final class Membership {
             server.sync.mail(actor);
         }
         realm.factions.keySet().forEach(server.sync::markSelf);
+    }
+
+    void retireInactive() {
+        long limit = server.rules.inactiveDays.get() * DAY;
+        if (limit == 0) {
+            return;
+        }
+        for (Faction faction : List.copyOf(server.realm.factions.values())) {
+            if (server.port.now() - faction.activeAt < limit || !server.realm.siegesOf(faction.id).isEmpty()) {
+                continue;
+            }
+            faction.members.keySet().forEach(persona -> server.realm.retired.put(persona, faction.name));
+            server.port.audit("Removed the faction " + faction.name + " after " + server.rules.inactiveDays.get() + " days without any member online");
+            dissolve(faction, "faction_retired");
+        }
     }
 
     public boolean leave(Actor actor) {

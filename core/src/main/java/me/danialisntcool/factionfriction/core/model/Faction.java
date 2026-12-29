@@ -28,6 +28,10 @@ public final class Faction {
     public int losses;
     public int bonusLand;
     public int tableDamage;
+    public Site lastTable;
+    public int lastTurn;
+    public long tableBy;
+    public long activeAt;
     public final ArrayDeque<Letter> inbox = new ArrayDeque<>();
     public final Map<UUID, Member> members = new LinkedHashMap<>();
     public final Map<UUID, Rank> ranks = new LinkedHashMap<>();
@@ -40,6 +44,7 @@ public final class Faction {
         this.color = color & 0xFFFFFF;
         this.flag = flag;
         this.createdAt = createdAt;
+        this.activeAt = createdAt;
     }
 
     public static Faction found(UUID id, String name, String tag, int color, int[] flag, Member founder, long now) {
@@ -91,6 +96,10 @@ public final class Faction {
 
     public long customRanks() {
         return ranks.values().stream().filter(rank -> rank.kind == Rank.Kind.CUSTOM).count();
+    }
+
+    public Site home() {
+        return table != null ? table : lastTable;
     }
 
     public Collection<Member> roster() {

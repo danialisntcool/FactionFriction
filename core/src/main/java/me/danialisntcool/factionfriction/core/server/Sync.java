@@ -43,7 +43,7 @@ public final class Sync {
         server.port.online().forEach(actor -> server.port.send(actor.account(), payload));
     }
 
-    private void send(UUID account, ToClient message) {
+    void send(UUID account, ToClient message) {
         server.port.send(account, ToClient.encode(message));
     }
 
@@ -295,14 +295,17 @@ public final class Sync {
             if (!participant && !server.rules.broadcast.get()) {
                 continue;
             }
-            boolean preparing = now < siege.startsAt;
-            long remaining = Math.max(0, ((preparing ? siege.startsAt : siege.endsAt) - now + 19) / 20);
+            long clock = siege.paused() ? siege.pausedAt : now;
+            boolean preparing = clock < siege.startsAt;
+            long remaining = siege.paused() ? Math.max(0, (siege.returnBy - server.port.now() + 999) / 1000)
+                : Math.max(0, ((preparing ? siege.startsAt : siege.endsAt) - now + 19) / 20);
             Faction defender = server.realm.faction(siege.defender);
             boolean reach = defender != null && defender.table != null && (siege.inBreach(defender.table.chunk()) || server.rules.breachAll.get());
             views.add(new ToClient.SiegeView(siege.id, siege.war, siege.camp, siege.target, siege.attacker, siege.defender, preparing,
                 (int) remaining, siege.attackScore, siege.defenseScore, siege.goal, siege.breachRadius, siege.combatRadius,
                 siege.campHealth, siege.campStrength, siege.hold, siege.holdSeconds, participant,
-                server.conflict.capital(siege), reach));
+                server.conflict.capital(siege), reach, reach ? Math.max(1, server.rules.tableStrength.get() - defender.tableDamage) : 0,
+                siege.awaited));
         }
         send(actor.account(), new ToClient.SiegeBoard(views));
     }

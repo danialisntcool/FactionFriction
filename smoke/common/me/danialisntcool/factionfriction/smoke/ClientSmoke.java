@@ -160,6 +160,8 @@ public final class ClientSmoke {
         protection();
         scenery();
         war();
+        moving();
+        talking();
         people();
         maps();
         profiles();
@@ -448,8 +450,21 @@ public final class ClientSmoke {
         });
         menu(MainView.Tab.WAR, 6);
         then(2, McClient::closeScreen);
+        server(140, () -> core().rules.logoutSeconds.accept("5"));
+        then(2, () -> {
+            Smoke.check("siege.paused", state().ownSiege() != null && state().ownSiege().awaited() != null);
+            shot("siege_paused");
+        });
+        server(44, () -> {
+            Smoke.check("siege.paused.table", !host().gameMode.destroyBlock(FOE_TABLE));
+            core().rules.returnMinutes.accept("0");
+        });
         server(10, () -> {
             command("tp @s 40.5 99 12.5 180 20");
+            Smoke.check("siege.resumed", core().realm.sieges.values().stream().noneMatch(siege -> siege.paused()));
+            for (int hit = 1; hit < core().rules.tableStrength.get(); hit++) {
+                Smoke.check("war.table.hit" + hit, !host().gameMode.destroyBlock(FOE_TABLE) && host().level().getBlockState(FOE_TABLE).is(ModContent.table()));
+            }
             Smoke.check("war.table.breaks", host().gameMode.destroyBlock(FOE_TABLE) && host().level().getBlockState(FOE_TABLE).isAir());
             Smoke.check("war.won", core().realm.named("Red Dawn") == null && core().realm.factionOf(host().getUUID()).wins == 1
                 && core().realm.wars.isEmpty());
@@ -462,6 +477,49 @@ public final class ClientSmoke {
             shot("admin_panel");
             McClient.closeScreen();
         });
+    }
+
+    private static void moving() {
+        var turned = new net.minecraft.world.level.block.state.BlockState[1];
+        server(4, () -> {
+            command("tp @s 8.5 99 14.5 180 8");
+            core().rules.reach.accept("0");
+            turned[0] = host().level().getBlockState(TABLE);
+            Smoke.check("table.lifted", host().gameMode.destroyBlock(TABLE) && core().realm.factionOf(host().getUUID()).table == null);
+        });
+        then(2, () -> shot("table_lifted"));
+        server(30, () -> core().realm.factionOf(host().getUUID()).tableBy = 0);
+        server(2, () -> {
+            Smoke.check("table.returned", host().level().getBlockState(TABLE) == turned[0]
+                && site(TABLE).equals(core().realm.factionOf(host().getUUID()).table));
+            Smoke.check("table.lifted.again", host().gameMode.destroyBlock(TABLE));
+            use(host(), new ItemStack(ModContent.table()), TABLE.west(4).below());
+        });
+        server(4, () -> Smoke.check("table.moved", site(TABLE.west(4)).equals(core().realm.factionOf(host().getUUID()).table)));
+    }
+
+    private static void talking() {
+        Smoke.check("key.rally", FactionClient.keys()[3].saveString().equals("key.keyboard.period"));
+        server(10, () -> command("fc"));
+        then(10, () -> {
+            Smoke.check("chat.tuned", core().comms.tuned(host().getUUID()));
+            Minecraft.getInstance().getConnection().sendChat("secret plan");
+        });
+        server(6, () -> command("fc sent with a command"));
+        server(6, () -> command("ff chat"));
+        then(12, () -> Minecraft.getInstance().getConnection().sendChat("public words"));
+        then(2, () -> shot("faction_chat"));
+        look(20, "8.5 99 14.5 200 4");
+        then(10, () -> {
+            state().receive(new ToClient.Rally(new UUID(7, 7), "Wren", site(new BlockPos(24, FLOOR + 1, -14)), 60));
+            state().receive(new ToClient.Rally(new UUID(8, 8), "Tamsin", site(new BlockPos(-60, FLOOR + 1, 60)), 60));
+            state().receive(new ToClient.Notice("rally", ToClient.Tone.WAR, List.of("Wren", "24", "-14")));
+        });
+        then(2, () -> {
+            Smoke.check("rally.markers", state().rallies().size() == 2);
+            shot("rally");
+        });
+        then(1, () -> state().prefs.rallies.accept("false"));
     }
 
     private static void people() {

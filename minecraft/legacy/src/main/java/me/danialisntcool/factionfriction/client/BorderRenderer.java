@@ -9,7 +9,7 @@ import net.minecraft.world.phys.Vec3;
 public final class BorderRenderer {
     public static void draw(PoseStack poses, Vec3 camera) {
         var minecraft = Minecraft.getInstance();
-        if (!Borders.visible() || minecraft.options.hideGui) {
+        if (!Borders.drawing() || minecraft.options.hideGui) {
             return;
         }
         var buffers = minecraft.renderBuffers().bufferSource();

@@ -33,7 +33,8 @@ public final class MembersTab implements Pane {
             .comparing((ToClient.MemberView member) -> !member.online())
             .thenComparing(member -> -weight(member)).thenComparing(ToClient.MemberView::name, String.CASE_INSENSITIVE_ORDER)).toList();
         boolean may = state.can(Permission.INVITE);
-        int footer = may ? 27 : 1;
+        boolean rally = state.rules.rally.get();
+        int footer = may || rally ? 27 : 1;
         ui.look.section(ui, body, ui.t("members.title"), ui.t("members.count", members.stream().filter(ToClient.MemberView::online).count(), members.size()));
         Rect head = body.inset(1, Look.HEADER + 1, 1, 0).top(14);
         ui.look.columns(ui, head);
@@ -50,8 +51,16 @@ public final class MembersTab implements Pane {
             }
         }
         ui.unclip();
-        if (may) {
-            invite(ui, ui.look.bar(ui, body, 26));
+        if (may || rally) {
+            Rect bar = ui.look.bar(ui, body, 26);
+            int width = ui.g.textWidth(ui.t("members.rally")) + 18;
+            if (rally && ui.button("members:rally", new Rect(bar.right() - width, bar.y(), width, 18), ui.t("members.rally"), Ui.Tone.PLAIN,
+                members.stream().filter(ToClient.MemberView::online).count() > 1)) {
+                state.send(new ToServer.Rally());
+            }
+            if (may) {
+                invite(ui, rally ? bar.inset(0, 0, width + 6, 0) : bar);
+            }
         }
     }
 

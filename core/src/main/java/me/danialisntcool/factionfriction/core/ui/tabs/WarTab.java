@@ -2,6 +2,7 @@ package me.danialisntcool.factionfriction.core.ui.tabs;
 
 import me.danialisntcool.factionfriction.core.client.ClientState;
 import me.danialisntcool.factionfriction.core.client.FactionCard;
+import me.danialisntcool.factionfriction.core.model.Clock;
 import me.danialisntcool.factionfriction.core.model.Permission;
 import me.danialisntcool.factionfriction.core.net.ToClient;
 import me.danialisntcool.factionfriction.core.net.ToServer;
@@ -33,10 +34,6 @@ public final class WarTab implements Pane {
 
     public WarTab(ClientState state) {
         this.state = state;
-    }
-
-    public static String clock(int seconds) {
-        return seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
     }
 
     @Override
@@ -157,7 +154,7 @@ public final class WarTab implements Pane {
         } else {
             long wait = war.siegesAt() - System.currentTimeMillis();
             String status = war.stage() == War.Stage.REVIEW ? ui.t("war.review_detail")
-                : wait > 0 ? ui.t("war.grace", clock((int) (wait / 1000))) : ui.t("war.no_siege");
+                : wait > 0 ? ui.t("war.grace", Clock.text(wait / 1000)) : ui.t("war.no_siege");
             ui.paragraph(status, content.x(), y, width, ui.look.muted);
         }
         ui.unclip();
@@ -293,7 +290,7 @@ public final class WarTab implements Pane {
         ui.textEnd(attack, area.x() + half, area.y(), ui.look.heading);
         ui.textEnd(ui.fit(defender.name(), half - ui.g.textWidth(defense) - 5), area.right(), area.y(), ui.look.text);
         ui.text(defense, area.right() - half, area.y(), ui.look.heading);
-        ui.textCenter(clock(state.secondsLeft(siege)), new Rect(area.x() + area.w() / 2 - 20, area.y(), 40, 8), ui.look.heading);
+        ui.textCenter(Clock.text(state.secondsLeft(siege)), new Rect(area.x() + area.w() / 2 - 20, area.y(), 40, 8), ui.look.heading);
         Hud.bar(ui.g, siege, attacker, defender, new Rect(area.x(), area.y() + 12, area.w(), 7));
         int y = ui.paragraph(objective(state, siege), area.x(), area.y() + 24, area.w(), ui.look.text) + 3;
         String place = "X " + siege.target().centerX() + "  Z " + siege.target().centerZ();
@@ -303,12 +300,17 @@ public final class WarTab implements Pane {
     }
 
     public static String objective(ClientState state, ToClient.SiegeView siege) {
+        if (siege.awaited() != null) {
+            FactionCard awaited = state.card(siege.awaited());
+            boolean own = siege.awaited().equals(state.self().faction());
+            return state.port.translate(own ? "siege.paused.own" : "siege.paused", awaited == null ? "?" : awaited.name());
+        }
         if (siege.preparing()) {
             return state.port.translate("siege.preparing");
         }
         var war = state.war(siege.war());
         boolean attacking = war != null && siege.attacker().equals(war.side(state.self().faction()));
         String goal = siege.tableInReach() ? "table" : "hold";
-        return state.port.translate("siege.goal." + goal + (attacking ? ".attack" : ".defend"), siege.goal());
+        return state.port.translate("siege.goal." + goal + (attacking ? ".attack" : ".defend"), siege.tableInReach() ? siege.tableLeft() : siege.goal());
     }
 }

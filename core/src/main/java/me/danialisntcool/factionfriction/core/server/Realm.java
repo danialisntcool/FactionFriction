@@ -30,6 +30,8 @@ public final class Realm {
     public final Map<String, Long> cooldowns = new HashMap<>();
     public final Map<UUID, UUID> bindings = new HashMap<>();
     public final Map<UUID, Map<String, UUID>> profiles = new HashMap<>();
+    public final Map<UUID, String> retired = new HashMap<>();
+    public long heartbeat;
     private final Map<UUID, UUID> membership = new HashMap<>();
     private boolean dirty;
 

@@ -1,9 +1,11 @@
 package me.danialisntcool.factionfriction.forge;
 
+import me.danialisntcool.factionfriction.FactionMod;
 import me.danialisntcool.factionfriction.compat.Compat;
 import me.danialisntcool.factionfriction.compat.TaczLink;
 import me.danialisntcool.factionfriction.server.Guard;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.event.ServerChatEvent;
 import net.minecraftforge.event.entity.EntityMobGriefingEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDestroyBlockEvent;
@@ -41,6 +43,7 @@ final class ClaimEvents {
         });
         events.addListener(EventPriority.LOWEST, (ExplosionEvent.Detonate event) -> Guard.filterExplosion(event.getLevel(),
             event.getExplosion().getDirectSourceEntity(), event.getExplosion().getIndirectSourceEntity(), null, event.getAffectedBlocks()));
+        listen(events, ServerChatEvent.class, event -> FactionMod.divertsChat(event.getPlayer(), event.getRawText()));
         Compat.install("tacz", () -> TaczLink.install((type, refuses) -> listen(events, type.asSubclass(Event.class), refuses::test)));
     }
 

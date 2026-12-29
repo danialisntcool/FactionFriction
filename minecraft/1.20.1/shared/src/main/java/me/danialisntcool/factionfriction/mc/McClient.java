@@ -3,6 +3,7 @@ package me.danialisntcool.factionfriction.mc;
 import com.mojang.blaze3d.font.GlyphProvider;
 import me.danialisntcool.factionfriction.client.FactionScreen;
 import me.danialisntcool.factionfriction.client.HostScreen;
+import me.danialisntcool.factionfriction.core.client.Eye;
 import me.danialisntcool.factionfriction.core.ui.View;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -41,6 +42,13 @@ public final class McClient {
 
     public static void chat(Component message) {
         Minecraft.getInstance().gui.getChat().addMessage(message);
+    }
+
+    public static Eye eye() {
+        var minecraft = Minecraft.getInstance();
+        var camera = minecraft.gameRenderer.getMainCamera();
+        var at = camera.getPosition();
+        return new Eye(at.x, at.y, at.z, camera.getYRot(), camera.getXRot(), minecraft.options.fov().get());
     }
 
     public static int modifiers() {

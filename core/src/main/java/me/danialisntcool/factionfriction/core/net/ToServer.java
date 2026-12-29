@@ -123,10 +123,15 @@ public interface ToServer {
         public void write(Wire.Out out) { out.text(path).text(value); }
     }
 
+    record Rally() implements ToServer {
+        public void write(Wire.Out out) {}
+    }
+
     List<Class<? extends ToServer>> TYPES = List.of(Hello.class, Create.class, Edit.class, Disband.class, Leave.class,
         Invite.class, AnswerInvite.class, Kick.class, AssignRank.class, SaveRank.class, DeleteRank.class, Transfer.class,
         Land.class, Alliance.class, StartSiege.class, SetRule.class, DeclareWar.class,
-        WarOrder.class, SendLetter.class, AnswerLetter.class, ReadLetter.class, DeleteLetter.class, Admin.class, AdminLand.class);
+        WarOrder.class, SendLetter.class, AnswerLetter.class, ReadLetter.class, DeleteLetter.class, Admin.class, AdminLand.class,
+        Rally.class);
 
     List<Function<Wire.In, ToServer>> READERS = List.of(
         in -> new Hello(in.var()),
@@ -152,7 +157,8 @@ public interface ToServer {
         in -> new ReadLetter(in.optionalId()),
         in -> new DeleteLetter(in.id()),
         in -> new Admin(in.choice(AdminAction.class), in.optionalId(), in.optionalId(), in.text(64), in.text(Letter.TEXT_LIMIT), in.int32()),
-        in -> new AdminLand(in.optionalId(), in.text(128), in.list(4096, Wire.In::int64)));
+        in -> new AdminLand(in.optionalId(), in.text(128), in.list(4096, Wire.In::int64)),
+        in -> new Rally());
 
     static byte[] encode(ToServer message) {
         var out = new Wire.Out().var(TYPES.indexOf(message.getClass()));

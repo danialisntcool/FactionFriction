@@ -84,6 +84,17 @@ final class FakePort implements ServerPort {
 
     public boolean tableStands(Site site) { return tables.contains(site); }
 
+    public Site raiseTable(Site site, int turn, boolean surface) {
+        var spot = surface ? new Site(site.world(), site.x(), 70, site.z()) : site;
+        tables.add(spot);
+        return spot;
+    }
+
+    public Site place(UUID account) {
+        Actor actor = actors.get(account);
+        return actor == null ? null : new Site(WORLD, actor.chunk().centerX(), 64, actor.chunk().centerZ());
+    }
+
     public boolean toggleBypass(UUID account) {
         Actor old = actors.get(account);
         put(new Actor(account, old.persona(), old.name(), old.operator(), !old.bypass(), old.spectator(), old.chunk()));

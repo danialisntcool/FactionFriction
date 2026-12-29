@@ -126,6 +126,7 @@ public final class FactionMod {
             return;
         }
         Compat.serverStopped();
+        server.stopping();
         save();
         server = null;
         bridge = null;
@@ -166,6 +167,18 @@ public final class FactionMod {
         } catch (IllegalArgumentException malformed) {
             LOGGER.warn("Ignoring a malformed faction message from {}", player.getScoreboardName(), malformed);
         }
+    }
+
+    public static boolean divertsChat(ServerPlayer player, String text) {
+        if (server == null || !server.comms.tuned(player.getUUID())) {
+            return false;
+        }
+        bridge.minecraft().execute(() -> {
+            if (server != null && bridge.present(player)) {
+                server.comms.say(bridge.describe(player), text);
+            }
+        });
+        return true;
     }
 
     public static boolean bypassing(UUID account) {

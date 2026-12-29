@@ -39,6 +39,8 @@ public final class ServerSmoke {
                 Companions.launch(trial);
             } else if (finished && trial != null) {
                 Atlas.check(trial);
+                Smoke.check("table.returned", server.overworld().getBlockState(TABLE).is(ModContent.table())
+                    && FactionMod.server().realm.factions.get(trial.faction()).table != null);
                 Companions.settle(trial);
                 FactionMod.server().membership.dissolve(FactionMod.server().realm.factions.get(trial.faction()), "disbanded");
                 FactionMod.save();
@@ -107,6 +109,9 @@ public final class ServerSmoke {
         var loaded = new me.danialisntcool.factionfriction.core.server.StateStore(file).load();
         Smoke.check("state.saved", loaded.factions.containsKey(faction.id) && loaded.claims.count(faction.id) == 1);
         Smoke.check("commands", server.getCommands().getDispatcher().getRoot().getChild("faction") != null);
+        level.removeBlock(TABLE, false);
+        Smoke.check("table.lifted", faction.table == null && faction.lastTable != null);
+        faction.tableBy = 0;
         return new Trial(level, faction.id, founder, stranger(chunk));
     }
 

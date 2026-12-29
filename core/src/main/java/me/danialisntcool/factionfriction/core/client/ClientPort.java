@@ -47,11 +47,15 @@ public interface ClientPort {
 
     double playerZ();
 
+    Eye eye();
+
     boolean sample(int chunkX, int chunkZ, int[] argb);
 
     List<String> onlineNames();
 
     void announce(String text, int color);
+
+    void talk(FactionCard faction, String name, String text);
 
     void chime(me.danialisntcool.factionfriction.core.net.ToClient.Tone tone);
 }

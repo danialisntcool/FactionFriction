@@ -33,6 +33,10 @@ public interface ServerPort {
 
     boolean tableStands(Site site);
 
+    Site raiseTable(Site site, int turn, boolean surface);
+
+    Site place(UUID account);
+
     boolean toggleBypass(UUID account);
 
     void visit(UUID account, Site site);
